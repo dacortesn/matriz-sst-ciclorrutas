@@ -4,7 +4,8 @@
  *
  * Instalación (una sola vez):
  *   1. En el Google Sheet: Extensiones > Apps Script. Borra lo que haya y pega este archivo.
- *   2. Cambia las dos claves de la función configurar() y ejecútala (botón ▶ Ejecutar). Acepta los permisos.
+ *   2. Ejecuta configurar() (botón ▶ Ejecutar) y acepta los permisos. Las claves se generan solas
+ *      y quedan en la hoja "_claves".
  *   3. Implementar > Nueva implementación > tipo "Aplicación web":
  *        Ejecutar como: Yo   ·   Quién tiene acceso: Cualquier usuario
  *      Copia la URL que termina en /exec y pégala en config.js del aplicativo.
@@ -14,15 +15,56 @@
 const HOJAS = { campo: 'Campo SST', reuniones: 'Reuniones y recorridos', pmt: 'PMT' };
 const HOJA_CONFIG = '_config';
 const ZONA = 'America/Bogota';
+// Si el script no está vinculado a la hoja (creado en script.google.com), pon aquí el ID del Google Sheet
+// (la parte de la URL entre /d/ y /edit).
+const ID_HOJA = '';
 
-/** Ejecuta esta función una vez después de cambiar las claves. */
+function libro_() {
+  return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(ID_HOJA);
+}
+
+/**
+ * Ejecuta esta función una vez. Crea las hojas y genera las dos claves de acceso
+ * (si aún no existen). Las claves quedan en la hoja "_claves", que solo ve el dueño del archivo.
+ */
 function configurar() {
-  PropertiesService.getScriptProperties().setProperties({
-    CLAVE_EQUIPO: 'cambia-esta-clave',        // la usa el personal de campo
-    CLAVE_ADMIN: 'cambia-esta-clave-admin'    // la usa coordinación (puede cambiar la estructura)
-  });
+  const p = PropertiesService.getScriptProperties();
+  if (!p.getProperty('CLAVE_EQUIPO')) p.setProperty('CLAVE_EQUIPO', claveNueva_('campo'));   // personal de campo
+  if (!p.getProperty('CLAVE_ADMIN')) p.setProperty('CLAVE_ADMIN', claveNueva_('coord'));     // coordinación SST
+  const ss = libro_();
+  if (/sin t[ií]tulo|untitled/i.test(ss.getName())) ss.rename('Matriz SST - registros');
   Object.keys(HOJAS).forEach(function (k) { hoja_(HOJAS[k]); });
   hoja_(HOJA_CONFIG);
+  mostrarClaves_();
+  const sobra = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
+  if (sobra && sobra.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sobra);
+}
+
+/** Genera claves nuevas (por ejemplo si una se filtró). Quien tenga la anterior deberá ingresar de nuevo. */
+function cambiarClaves() {
+  PropertiesService.getScriptProperties().setProperties({ CLAVE_EQUIPO: claveNueva_('campo'), CLAVE_ADMIN: claveNueva_('coord') });
+  mostrarClaves_();
+}
+
+function claveNueva_(prefijo) {
+  const c = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let s = '';
+  for (let i = 0; i < 8; i++) s += c.charAt(Math.floor(Math.random() * c.length));
+  return prefijo + '-' + s;
+}
+
+function mostrarClaves_() {
+  const p = PropertiesService.getScriptProperties();
+  const sh = hoja_('_claves');
+  sh.clear();
+  sh.getRange(1, 1, 4, 2).setValues([
+    ['Clave del equipo (personal de campo)', p.getProperty('CLAVE_EQUIPO')],
+    ['Clave de coordinación (puede cambiar la estructura)', p.getProperty('CLAVE_ADMIN')],
+    ['', ''],
+    ['Para cambiarlas: Extensiones > Apps Script > ejecutar cambiarClaves', '']
+  ]);
+  sh.getRange(1, 1, 2, 1).setFontWeight('bold');
+  sh.autoResizeColumns(1, 2);
 }
 
 function doGet() {
@@ -77,10 +119,10 @@ function conBloqueo_(fn) {
   try { fn(); } finally { lock.releaseLock(); }
 }
 function hoja_(nombre) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = libro_();
   let sh = ss.getSheetByName(nombre);
   if (!sh) sh = ss.insertSheet(nombre);
-  if (sh.getLastRow() === 0 && nombre !== HOJA_CONFIG) {
+  if (sh.getLastRow() === 0 && nombre !== HOJA_CONFIG && nombre !== '_claves') {
     sh.appendRow(['id', '_ts', '_upd', '_createdBy', '_editedBy']);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, 5).setFontWeight('bold');
