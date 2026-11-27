@@ -163,8 +163,26 @@ tfoot td{font-weight:600;background:var(--soft);position:sticky;bottom:0}
 .map .seg text{font-family:var(--display);font-weight:600;font-size:14px;pointer-events:none}
 .map .st-hoy text,.map .st-rec text{fill:var(--panel)} .map .st-sin text{fill:var(--ink)}
 .map .seg.sel rect:first-of-type{stroke:var(--accent);stroke-width:3}
+.map .seg.colored text{fill:#fff}
 .map .seg rect.pbar-bg{fill:var(--line);stroke:none} .map .seg rect.pbar{fill:var(--ink);stroke:none}
 .map .seg .ppl{font-family:var(--mono);font-size:11px;font-weight:500}
+.multi{display:flex;flex-wrap:wrap;gap:6px}
+.multi .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:.85rem;user-select:none}
+.multi .chip input{margin:0;width:auto;padding:0;accent-color:var(--accent)}
+.multi .chip.on{border-color:var(--accent);background:var(--accent-soft);font-weight:500}
+.multi .multi-otra{flex:1 1 220px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:7px 9px;min-width:0}
+.mini-select{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 6px;font-size:.8rem}
+.lmap{width:100%;height:clamp(320px,56vh,620px);border:1px solid var(--line);border-radius:8px;z-index:0}
+.lmap.small{height:clamp(280px,46vh,460px)}
+.leaflet-container img{max-width:none!important}
+.leaflet-container{font-family:var(--body)}
+.lf-loc{background:#fff;color:#1d2321;border:2px solid rgba(0,0,0,.25);border-radius:6px;padding:7px 10px;font:600 13px var(--body);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.lf-loc:hover{background:#f3f4f2}
+.leaflet-tooltip.lf-abs{background:rgba(255,255,255,.92);border:1px solid #868e96;color:#1d2321;font:500 11px var(--mono);padding:1px 5px;box-shadow:none}
+.leaflet-tooltip.lf-abs::before{display:none}
+.lf-tl{background:#1d2321;color:#fff;font:700 13px var(--display);padding:2px 7px;border-radius:4px;white-space:nowrap;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.lf-sub{background:rgba(255,255,255,.95);color:#1d2321;font:600 11px var(--body);padding:1px 5px;border-radius:3px;white-space:nowrap;border:1px solid rgba(0,0,0,.2)}
+.sv-loc{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 body.locked .wrap>:not(header):not(#viewLogin){display:none!important}
 body.locked #btnExport{display:none}
 .login{max-width:440px;margin:0 auto;width:100%}
@@ -269,15 +287,20 @@ details.cfg-tramo[open]{padding-bottom:12px}
   <section class="card" id="mapCard">
     <div class="card-h">
       <div class="selbar"><span>Selección:</span><b id="selName">Todo el proyecto</b><button class="btn small ghost" id="selClear" type="button" hidden>Quitar selección</button></div>
-      <div class="legend"><span><i style="background:var(--ok)"></i>Con personal en la fecha</span><span><i style="background:var(--warn)"></i>Actividad últimos 7 días</span><span><i style="background:var(--soft);outline:1px solid var(--line)"></i>Sin actividad reciente</span><span><i style="background:var(--ink);height:3px;vertical-align:2px"></i>Avance programado (cronograma)</span></div>
+      <div class="legend" id="legendSub"><span><i style="background:linear-gradient(90deg,#e8590c 0 25%,#1971c2 25% 50%,#2f9e44 50% 75%,#9c36b5 75%)"></i>Cada color es un subtramo</span><span><i style="background:var(--ink);height:3px;vertical-align:2px"></i>Avance programado (franja)</span><span>Abscisas sobre el trazado al acercar</span></div>
+      <div class="legend" id="legendAct" hidden><span><i style="background:var(--ok)"></i>Con personal en la fecha</span><span><i style="background:var(--warn)"></i>Actividad últimos 7 días</span><span><i style="background:var(--soft);outline:1px solid var(--line)"></i>Sin actividad reciente</span><span><i style="background:var(--ink);height:3px;vertical-align:2px"></i>Avance programado (cronograma)</span></div>
     </div>
     <div class="card-b" style="display:flex;flex-direction:column;gap:10px">
       <div class="geo-tools">
         <button class="btn small" id="geoAll" type="button" hidden>← Ver todo el proyecto</button>
         <span class="hint" id="geoHint">Toca un tramo en el mapa para ver sus subtramos.</span>
+        <label class="hint" for="colorMode" style="display:inline-flex;gap:6px;align-items:center">Color
+          <select id="colorMode" class="mini-select"><option value="sub">por subtramo</option><option value="act">por actividad de campo</option></select>
+        </label>
         <a class="btn small" id="gmaps" target="_blank" rel="noopener" hidden>Abrir en Google Maps ↗</a>
       </div>
       <svg class="geomap" id="geoMap" role="group" aria-label="Mapa de tramos y subtramos según el KMZ"></svg>
+      <div class="lmap" id="geoLeaf" hidden></div>
       <div class="mapwrap" id="stripWrap" hidden><svg class="map" id="map" role="group" aria-label="Subtramos del tramo por abscisa"></svg></div>
     </div>
   </section>
@@ -376,7 +399,7 @@ const DEFAULT_SCHEMA={
     {k:"sector",l:"Sector / Subtramo",t:"subtramo"},
     {k:"abscisa",l:"Abscisa",t:"text"},
     n("maestro","Maestro"),n("operativos","Operativos"),n("operarios","Operarios"),n("tecnicos","Técnicos"),n("aux_trafico","Aux. tráfico"),
-    {k:"maquinaria",l:"Maquinaria",t:"text",full:true}]},
+    {k:"maquinaria",l:"Maquinaria",t:"multi",full:true,o:["Retroexcavadora","Miniretroexcavadora","Minicargador","Excavadora","Motoniveladora","Vibrocompactador (rodillo)","Rana / canguro","Placa vibratoria","Volqueta","Mezcladora de concreto","Cortadora de concreto","Martillo demoledor / compresor","Planta eléctrica","Camión grúa"]}]},
   reuniones:{name:"Reuniones y recorridos",sheet:"REUNIONES-RECORRIDOS",numbered:true,totalLabel:"",fields:[
     {k:"fecha",l:"Fecha",t:"date",req:true},
     {k:"hora",l:"Hora",t:"time"},
@@ -505,7 +528,7 @@ function drawGeo(svg,o){
       const isSel=o.isSel?o.isSel(t,s):false;
       const title=`${tl(t)} · Subtramo ${s.name} · ${fmtK(num(s.ini))} a ${fmtK(num(s.fin))}`+(s.desc?` · ${s.desc}`:"")+` · avance programado ${num(s.pct)}%`+(st.last?` · último reporte ${fmtDate(st.last)}`:"")+(st.ppl?` · ${st.ppl} personas`:"");
       const d=pathD(pts);
-      const seg=sv("g",{class:`g-sub ${st.cls}${isSel?" sel":""}`,tabindex:focus?"0":null,role:focus?"button":null,"aria-label":focus?title:null},sv("title",{text:title}),sv("path",{class:"hit",d}),sv("path",{class:"vis",d}));
+      const seg=sv("g",{class:`g-sub ${st.cls}${isSel?" sel":""}`,tabindex:focus?"0":null,role:focus?"button":null,"aria-label":focus?title:null},sv("title",{text:title}),sv("path",{class:"hit",d}),sv("path",{class:"vis",d,style:colorMode==="sub"&&!isSel?`stroke:${subColor(t,s,st)}`:null}));
       if(focus){const pick=()=>o.onPick(t,s);seg.addEventListener("click",pick);seg.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pick();}});}
       g.append(seg);
     }
@@ -522,6 +545,124 @@ function drawGeo(svg,o){
   }
   if(focus&&o.selPt){const[x,y]=proj(o.selPt);svg.append(sv("circle",{class:"g-pin",cx:x,cy:y,r:(7*u).toFixed(2)}));}
 }
+/* ---------- colores por subtramo ---------- */
+const SUBCOL=["#e8590c","#1971c2","#2f9e44","#9c36b5","#f08c00","#0c8599","#c2255c","#5c940d"];
+let colorMode="sub";
+const cssVar=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function subColor(t,s,st){
+  if(colorMode==="act")return st&&st.cls==="st-hoy"?cssVar("--ok"):st&&st.cls==="st-rec"?cssVar("--warn"):"#868e96";
+  const i=(subs[t]||[]).indexOf(s);return SUBCOL[(i<0?0:i)%SUBCOL.length];
+}
+const escH=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- ubicación (GPS) → tramo, subtramo y abscisa más cercanos ---------- */
+const CAN_GPS=typeof window.claude==="undefined"&&!!navigator.geolocation;
+function nearestOnAlign(lat,lon){
+  let best=null;const cl=Math.cos(lat*Math.PI/180);
+  for(const t of ACTIVE()){const g=GEO[t];if(!g)continue;
+    for(let i=0;i<g.length;i++){const dx=(g[i].lon-lon)*111320*cl,dy=(g[i].lat-lat)*110574,d=Math.sqrt(dx*dx+dy*dy);if(!best||d<best.d)best={t,i,d};}}
+  if(!best)return null;
+  const g=GEO[best.t],k=g[best.i].k-num(GEO_OFF[best.t]);
+  const sub=(subs[best.t]||[]).find(s=>k>=num(s.ini)&&k<num(s.fin))||(subs[best.t]||[]).find(s=>Math.abs(k-num(s.fin))<0.005);
+  return{t:best.t,k,sub,dist:best.d,pt:g[best.i]};
+}
+function locateMe(){
+  return new Promise((res,rej)=>{
+    if(!navigator.geolocation)return rej(new Error("Este dispositivo no permite ubicación."));
+    navigator.geolocation.getCurrentPosition(p=>{
+      const lat=p.coords.latitude,lon=p.coords.longitude,acc=p.coords.accuracy;
+      res(Object.assign({lat,lon,acc},nearestOnAlign(lat,lon)||{}));
+    },e=>rej(new Error(e.code===1?"Permiso de ubicación denegado. Actívalo en el navegador para este sitio.":"No se pudo obtener la ubicación. Sal a cielo abierto e intenta de nuevo.")),{enableHighAccuracy:true,timeout:20000,maximumAge:10000});
+  });
+}
+const locText=r=>r.t==null?"No hay tramos con trazado para ubicarte.":r.dist>300?`Estás a ${(r.dist/1000).toFixed(1).replace(".",",")} km del trazado más cercano (${tl(r.t)}). No se eligió subtramo.`:`Estás en ${tl(r.t)}${r.sub?" · subtramo "+r.sub.name:""} · ${fmtK(r.k)} (a ${Math.round(r.dist)} m del eje, precisión GPS ±${Math.round(r.acc)} m).`;
+
+/* ---------- mapa en línea (Leaflet + OpenStreetMap / satélite), solo fuera de Claude ---------- */
+let useLeaflet=false,LP=null,mainMap=null,mainFitKey=null,svyMap=null,svyView=null;
+function loadLeaflet(){
+  if(typeof window.claude!=="undefined")return Promise.resolve(false);
+  if(LP)return LP;
+  LP=new Promise(res=>{
+    const css=document.createElement("link");css.rel="stylesheet";css.href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";document.head.append(css);
+    const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";s.onload=()=>res(!!window.L);s.onerror=()=>res(false);document.head.append(s);
+  });
+  return LP;
+}
+function makeLMap(div,onLocate){
+  const m=L.map(div,{zoomControl:true});
+  const osm=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"});
+  const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,attribution:"Imágenes © Esri"});
+  osm.addTo(m);L.control.layers({"Mapa":osm,"Satélite":sat},null,{position:"topright"}).addTo(m);
+  m._sst={data:L.layerGroup().addTo(m),abs:L.layerGroup().addTo(m),me:L.layerGroup().addTo(m),o:null};
+  m.on("zoomend moveend",()=>drawAbs(m));
+  if(CAN_GPS){
+    const C=L.Control.extend({onAdd(){const b=L.DomUtil.create("button","lf-loc");b.type="button";b.textContent="◎ Mi ubicación";L.DomEvent.disableClickPropagation(b);
+      b.onclick=async()=>{b.disabled=true;b.textContent="Ubicando…";
+        try{const r=await locateMe();showMe(m,r);toast(locText(r));if(onLocate)onLocate(r);}catch(e){toast(e.message);}
+        b.disabled=false;b.textContent="◎ Mi ubicación";};
+      return b;}});
+    new C({position:"topleft"}).addTo(m);
+  }
+  m.setView([4.78,-74.2],11);
+  return m;
+}
+function showMe(m,r){
+  const g=m._sst.me;g.clearLayers();
+  L.circle([r.lat,r.lon],{radius:Math.min(r.acc||0,500),color:"#1971c2",weight:1,fillOpacity:.12}).addTo(g);
+  L.circleMarker([r.lat,r.lon],{radius:7,color:"#fff",weight:2,fillColor:"#1971c2",fillOpacity:1}).bindTooltip("Tu ubicación").addTo(g);
+  if(r.pt&&r.dist<=300)L.polyline([[r.lat,r.lon],[r.pt.lat,r.pt.lon]],{color:"#1971c2",weight:2,dashArray:"4 4"}).addTo(g);
+  m.setView([r.lat,r.lon],Math.max(m.getZoom(),16));
+}
+function drawLMap(m,o){
+  const g=m._sst.data;g.clearLayers();m._sst.o=o;
+  const stat=statusMap($("dCorte").value||todayIso());
+  const focus=o.focus&&GEO[o.focus]?o.focus:"";
+  let fitB=null;
+  for(const t of TRAMOS){
+    if(!GEO[t])continue;
+    const ll=GEO[t].map(p=>[p.lat,p.lon]);
+    if(isSB(t)){L.polyline(ll,{color:"#868e96",weight:3,dashArray:"6 6",opacity:.8}).bindTooltip(`${tl(t)} · stand by`,{sticky:true}).addTo(g);continue;}
+    if(focus&&t!==focus){L.polyline(ll,{color:"#868e96",weight:4,opacity:.6}).bindTooltip(tName(t),{sticky:true}).on("click",()=>o.onTramo(t)).addTo(g);continue;}
+    L.polyline(ll,{color:"#ffffff",weight:focus?14:10,opacity:.9,interactive:false}).addTo(g);
+    for(const s of subs[t]||[]){
+      const pts=geoSlice(t,s.ini,s.fin);if(pts.length<2)continue;
+      const st=stat[s.id],sel=o.isSel(t,s);
+      const len=Math.round((num(s.fin)-num(s.ini))*1000);
+      const line=L.polyline(pts.map(p=>[p.lat,p.lon]),{color:sel?cssVar("--accent"):subColor(t,s,st),weight:sel?(focus?13:10):(focus?9:6),opacity:1});
+      line.bindTooltip(`<b>${escH(tl(t))} · ${escH(s.name)}</b><br>${fmtK(num(s.ini))} – ${fmtK(num(s.fin))} · ${len} m<br>Avance programado ${num(s.pct)}%`+(s.desc?`<br>${escH(s.desc)}`:"")+(st&&st.last?`<br>Último reporte: ${fmtDate(st.last)}`:""),{sticky:true});
+      line.on("click",()=>o.onPick(t,s));
+      line.addTo(g);
+      if(sel)fitB=L.latLngBounds(pts.map(p=>[p.lat,p.lon]));
+    }
+    const mid=GEO[t][Math.floor(GEO[t].length/2)];
+    L.marker([mid.lat,mid.lon],{interactive:false,icon:L.divIcon({className:"",html:`<div class="lf-tl">${escH(tl(t))}</div>`,iconSize:null,iconAnchor:[18,-8]})}).addTo(g);
+    if(focus&&!fitB)fitB=L.latLngBounds(ll);
+  }
+  if(o.fit){
+    if(fitB)m.fitBounds(fitB.pad(focus&&o.isSelAny?0.6:0.08),{maxZoom:17});
+    else{const all=[];for(const t of ACTIVE())if(GEO[t])for(const p of GEO[t])all.push([p.lat,p.lon]);if(all.length)m.fitBounds(L.latLngBounds(all).pad(0.05));}
+  }
+  drawAbs(m);
+}
+/* abscisas sobre el trazado: cada km, 500 m o 100 m según el acercamiento; nombres de subtramo al acercar */
+function drawAbs(m){
+  const g=m._sst.abs;g.clearLayers();const o=m._sst.o;if(!o)return;
+  const z=m.getZoom(),step=z>=17?0.1:z>=15?0.5:z>=13?1:null;if(!step)return;
+  const b=m.getBounds().pad(0.15);
+  const tramos=o.focus&&GEO[o.focus]?[o.focus]:ACTIVE().filter(t=>GEO[t]);
+  for(const t of tramos){
+    const gg=GEO[t],off=num(GEO_OFF[t]);
+    const k0=Math.max(0,gg[0].k-off),k1=gg[gg.length-1].k-off;
+    for(let k=Math.ceil(k0/step-1e-9)*step;k<=k1+1e-9;k+=step){
+      const p=geoAtK(gg,k+off);if(!b.contains([p.lat,p.lon]))continue;
+      L.circleMarker([p.lat,p.lon],{radius:3,color:"#1d2321",weight:1,fillColor:"#fff",fillOpacity:1,interactive:false}).addTo(g)
+        .bindTooltip(fmtK(Math.round(k*1000)/1000),{permanent:true,direction:"right",offset:[6,0],className:"lf-abs"});
+    }
+    if(z>=16)for(const s of subs[t]||[]){const pts=geoSlice(t,s.ini,s.fin);if(pts.length<2)continue;const p=pts[Math.floor(pts.length/2)];if(!b.contains([p.lat,p.lon]))continue;
+      L.marker([p.lat,p.lon],{interactive:false,icon:L.divIcon({className:"",html:`<div class="lf-sub">${escH(s.name)}</div>`,iconSize:null,iconAnchor:[-10,22]})}).addTo(g);}
+  }
+}
+
 const gmapsUrl=p=>`https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
 const tl=t=>"T"+String(t).padStart(2,"0");
 const tName=t=>`Tramo ${String(t).padStart(2,"0")}${TRAMO_NAMES[t]?" · "+TRAMO_NAMES[t]:""}`;
@@ -603,6 +744,7 @@ function svChoices(f,opts,cls){
 }
 function svMissing(fields){return fields.filter(f=>f.req&&(svy.data[f.k]===""||svy.data[f.k]==null)).map(f=>f.l);}
 function renderSurvey(){
+  if(svyMap){try{svyMap.remove();}catch(e){}svyMap=null;}
   const body=$("svBody");body.textContent="";
   const prog=$("svProgress");prog.textContent="";for(let i=0;i<4;i++)prog.append(el("i",{class:i<=Math.min(svy.step,3)?"on":null}));
   if(!canWrite){body.append(el("div",{class:"empty"},el("b",{text:"Solo lectura"}),"Tu acceso a este aplicativo no permite registrar información. Pide al responsable que te dé acceso de colaborador."));return;}
@@ -621,13 +763,37 @@ function renderSurvey(){
     head("Paso 2 de 4 · "+SV_TYPES.find(o=>o.k===svy.tipo).t,"¿Cuándo y dónde?");
     const dt=loc.filter(f=>f.t==="date"||f.t==="time");
     if(dt.length)body.append(el("div",{class:"sv-fields"},...dt.map(svInput)));
+    if(CAN_GPS){
+      const absF=loc.find(f=>f.k==="abscisa")||loc.find(f=>f.k==="abs_ini");
+      const lmsg=el("span",{class:"hint",id:"svLocMsg",text:svy.locMsg||"Llena tramo, subtramo y abscisa con el GPS del celular."});
+      const lb=el("button",{class:"btn primary",type:"button",text:"◎ Usar mi ubicación"});
+      lb.addEventListener("click",async()=>{
+        lb.disabled=true;lb.textContent="Ubicando…";
+        try{
+          const r=await locateMe();svy.locMsg=locText(r);svy.me=r;
+          if(r.t!=null&&r.dist<=300){svy.data.tramo=r.t;svy.data.sector=r.sub?r.sub.name:"";if(absF)svy.data[absF.k]=fmtK(Math.round(r.k*1000)/1000);svyView=null;}
+        }catch(e){svy.locMsg=e.message;}
+        renderSurvey();
+      });
+      body.append(el("div",{class:"sv-loc"},lb,lmsg));
+    }
     const tf=loc.find(f=>f.t==="tramo");
     if(tf){body.append(el("div",{class:"fld"},el("label",null,tf.l,tf.req?el("span",{class:"req",text:" *"}):null)),svChoices(tf,ACTIVE().map(t=>[t,tl(t),TRAMO_NAMES[t]||null]),"tramos"));}
     const sf=loc.find(f=>f.t==="subtramo");
     if(sf&&svy.data.tramo){
       const list=subs[svy.data.tramo]||[];
       const lab=el("label",{for:"sv_sub"},sf.l+` (${list.length} en ${tl(svy.data.tramo)})`);
-      if(GEO[svy.data.tramo]){
+      if(GEO[svy.data.tramo]&&useLeaflet){
+        const t0=svy.data.tramo,cur=list.find(s=>s.name===svy.data.sector);
+        const div=el("div",{class:"lmap small"});
+        body.append(el("div",{class:"fld"},el("label",null,"Toca tu subtramo en el mapa"+(cur?` · elegido: ${cur.name}`:"")),div));
+        svyMap=makeLMap(div,r=>{if(r.t!=null&&r.dist<=300){svy.data.tramo=r.t;svy.data.sector=r.sub?r.sub.name:"";const absF=loc.find(f=>f.k==="abscisa")||loc.find(f=>f.k==="abs_ini");if(absF)svy.data[absF.k]=fmtK(Math.round(r.k*1000)/1000);svy.locMsg=locText(r);svy.me=r;svyView=null;renderSurvey();}});
+        const keep=svyView&&svyView.t===t0;
+        drawLMap(svyMap,{focus:t0,isSel:(t,s)=>s.name===svy.data.sector,onPick:(t,s)=>{svy.data.sector=s.name;svyView={t:t0,c:svyMap.getCenter(),z:svyMap.getZoom()};renderSurvey();},onTramo:t=>{svy.data.tramo=t;svy.data.sector="";svyView=null;renderSurvey();},fit:!keep});
+        if(keep)svyMap.setView(svyView.c,svyView.z,{animate:false});
+        if(svy.me&&svy.me.t===t0)showMe(svyMap,svy.me);
+        svyMap.on("moveend",()=>{svyView={t:t0,c:svyMap.getCenter(),z:svyMap.getZoom()};});
+      }else if(GEO[svy.data.tramo]){
         const t0=svy.data.tramo,cur=list.find(s=>s.name===svy.data.sector);
         const gsvg=sv("svg",{class:"geomap small",role:"group","aria-label":"Mapa del tramo: toca tu subtramo"});
         const pin=cur?geoMid(t0,cur):null;
@@ -660,7 +826,8 @@ function renderSurvey(){
       if(hasTotal(svy.tipo))body.append(el("div",{class:"totalbox"},el("span",{text:sc.totalLabel||"Total"}),el("b",{id:"svTotal",text:String(totalOf(svy.tipo,svy.data))})));
     }
     for(const f of others){
-      if(f.t==="select"&&(f.o||[]).length<=6){body.append(el("div",{class:"fld"},el("label",null,f.l,f.req?el("span",{class:"req",text:" *"}):null)),svChoices(f,f.o.map(o=>[o,o,null])));}
+      if(f.t==="multi"){body.append(el("div",{class:"fld"},el("label",{for:"sv_"+f.k},f.l+" (puedes marcar varias)",f.req?el("span",{class:"req",text:" *"}):null),multiBox("sv_"+f.k,f,svy.data[f.k],v=>{svy.data[f.k]=v;})));}
+      else if(f.t==="select"&&(f.o||[]).length<=6){body.append(el("div",{class:"fld"},el("label",null,f.l,f.req?el("span",{class:"req",text:" *"}):null)),svChoices(f,f.o.map(o=>[o,o,null])));}
       else body.append(svInput(f));
     }
     body.append(msg,navBar(()=>{svy.step=1;renderSurvey();},"Revisar →",()=>{const m=svMissing(rest);if(m.length)return fail("Falta: "+m.join(", ")+".");if(hasTotal(svy.tipo)&&totalOf(svy.tipo,svy.data)===0&&svy.tipo==="campo")return fail("Indica al menos una persona en campo.");svy.step=3;renderSurvey();}));
@@ -738,9 +905,22 @@ function renderMap(){
   const stat=statusMap(corte);
   // mapa real (KMZ)
   const ssel0=(subs[sel.tramo]||[]).find(s=>s.id===sel.sub);
-  drawGeo($("geoMap"),{focus:sel.tramo,isSel:(t,s)=>s.id===sel.sub,onPick:(t,s)=>selectSub(t,s.id),onTramo:t=>selectSub(t,""),selPt:ssel0?geoMid(sel.tramo,ssel0):null});
+  $("legendSub").hidden=colorMode!=="sub";$("legendAct").hidden=colorMode==="sub";
+  if(useLeaflet){
+    $("geoMap").style.display="none";$("geoLeaf").hidden=false;
+    if($("geoLeaf").offsetWidth){
+    if(!mainMap)mainMap=makeLMap($("geoLeaf"),r=>{if(r.t!=null&&r.dist<=300){sel={tramo:r.t,sub:r.sub?r.sub.id:""};mainFitKey=sel.tramo+"|"+sel.sub;refreshAll();}});
+    else mainMap.invalidateSize();
+    const key=sel.tramo+"|"+sel.sub;
+    drawLMap(mainMap,{focus:sel.tramo,isSel:(t,s)=>s.id===sel.sub,isSelAny:!!sel.sub,onPick:(t,s)=>{sel={tramo:t,sub:s.id};refreshAll();},onTramo:t=>selectSub(t,""),fit:key!==mainFitKey});
+    mainFitKey=key;
+    }
+  }else{
+    $("geoMap").style.display="";$("geoLeaf").hidden=true;
+    drawGeo($("geoMap"),{focus:sel.tramo,isSel:(t,s)=>s.id===sel.sub,onPick:(t,s)=>selectSub(t,s.id),onTramo:t=>selectSub(t,""),selPt:ssel0?geoMid(sel.tramo,ssel0):null});
+  }
   $("geoAll").hidden=!sel.tramo;
-  $("geoHint").textContent=!sel.tramo?"Toca un tramo en el mapa para ver sus subtramos.":GEO[sel.tramo]?"Toca un subtramo sobre el trazado o en la franja de abscisas.":"Este tramo no está en el KMZ: elige el subtramo en la franja de abscisas.";
+  $("geoHint").textContent=useLeaflet?(!sel.tramo?"Toca un subtramo sobre el trazado. Acerca el mapa para ver las abscisas.":"Subtramos en color; acerca el mapa para ver abscisas cada 500 m y 100 m."):!sel.tramo?"Toca un tramo en el mapa para ver sus subtramos.":GEO[sel.tramo]?"Toca un subtramo sobre el trazado o en la franja de abscisas.":"Este tramo no está en el KMZ: elige el subtramo en la franja de abscisas.";
   const gp=sel.tramo&&GEO[sel.tramo]?(ssel0?geoMid(sel.tramo,ssel0):geoMid(sel.tramo)):null;
   const gm=$("gmaps");gm.hidden=!gp;if(gp)gm.href=gmapsUrl(gp);
   // franja de abscisas del tramo seleccionado (escala propia)
@@ -765,9 +945,10 @@ function renderMap(){
       const x0=x(num(s.ini)),x1=x(num(s.fin)),w=Math.max(3,x1-x0);
       const isSel=sel.sub===s.id||(!sel.sub&&isTSel);
       const title=`Subtramo ${s.name} · ${fmtK(num(s.ini))} a ${fmtK(num(s.fin))}`+(s.desc?` · ${s.desc}`:"")+` · avance programado ${num(s.pct)}%`+(st.last?` · último reporte ${fmtDate(st.last)}`:" · sin reportes de campo")+(st.ppl?` · ${st.ppl} personas`:"");
-      const seg=sv("g",{class:`seg ${st.cls}${isSel?" sel":""}`,tabindex:"0",role:"button","aria-label":title,"aria-pressed":String(sel.sub===s.id)},
+      const colored=colorMode==="sub";
+      const seg=sv("g",{class:`seg ${st.cls}${isSel?" sel":""}${colored?" colored":""}`,tabindex:"0",role:"button","aria-label":title,"aria-pressed":String(sel.sub===s.id)},
         sv("title",{text:title}),
-        sv("rect",{x:x0+.5,y:cy-15,width:Math.max(2,w-1),height:30,rx:3}),
+        sv("rect",{x:x0+.5,y:cy-15,width:Math.max(2,w-1),height:30,rx:3,style:colored?`fill:${subColor(t,s,st)}`:null}),
         sv("rect",{class:"pbar-bg",x:x0+.5,y:cy+16,width:Math.max(2,w-1),height:3}),
         sv("rect",{class:"pbar",x:x0+.5,y:cy+16,width:Math.max(0,(w-1)*num(s.pct)/100),height:3}),
         w>52?sv("text",{x:x0+w/2,y:cy+(st.ppl&&w>70?-1:5),"text-anchor":"middle",text:s.name}):null,
@@ -804,6 +985,7 @@ function renderForm(values){
     const id="f_"+f.k;let inp;
     if(f.t==="tramo"){inp=el("select",{id,name:f.k},el("option",{value:"",text:"—"}),...TRAMOS.map(t=>el("option",{value:t,text:tName(t)+(isSB(t)?" (stand by)":"")})));inp.addEventListener("change",fillSubOptions);}
     else if(f.t==="subtramo"){inp=el("select",{id,name:f.k,"data-sub":"1"});}
+    else if(f.t==="multi"){inp=multiBox(id,f,values[f.k],null);}
     else if(f.t==="select"){inp=el("select",{id,name:f.k},el("option",{value:"",text:"—"}),...(f.o||[]).map(o=>el("option",{value:o,text:o})));}
     else if(f.t==="long"){inp=el("textarea",{id,name:f.k,rows:"2"});}
     else inp=el("input",{id,name:f.k,type:f.t==="number"?"number":f.t==="date"?"date":f.t==="time"?"time":"text",min:f.t==="number"?"0":null,step:f.t==="number"?"1":null,inputmode:f.t==="number"?"numeric":null,placeholder:/abs/i.test(f.k)?"K6+440":null});
@@ -817,7 +999,7 @@ function renderForm(values){
   if(editingId)acts.append(el("button",{class:"btn ghost",type:"button",onclick:cancelEdit,text:"Cancelar edición"}));
   acts.append(el("button",{class:"btn primary",type:"submit",disabled:!canWrite,text:editingId?"Guardar cambios":"Agregar registro"}));
   form.append(acts);
-  for(const f of sc.fields){const e=$("f_"+f.k);if(e&&values[f.k]!=null&&f.t!=="subtramo")e.value=values[f.k];}
+  for(const f of sc.fields){const e=$("f_"+f.k);if(e&&values[f.k]!=null&&f.t!=="subtramo"&&f.t!=="multi")e.value=values[f.k];}
   fillSubOptions(values.sector);
   $("formTitle").textContent=editingId?"Editar registro":"Nuevo registro";
   updateLiveTotal();
@@ -830,7 +1012,30 @@ function fillSubOptions(keep){
   if(cur&&![...sc.options].some(o=>o.value===cur))sc.append(el("option",{value:cur,text:cur}));
   sc.value=cur||"";
 }
-function readForm(){const o={};for(const f of schema[active].fields){const e=$("f_"+f.k);if(!e)continue;let v=e.value.trim();if(f.t==="number")v=v===""?"":Math.max(0,Math.round(num(v)));o[f.k]=v;}return o;}
+/* selección múltiple: casillas con las opciones del campo + "Otra" de texto libre; se guarda como texto separado por comas */
+const splitMulti=v=>String(v??"").split(/\s*[,;]\s*/).map(s=>s.trim()).filter(Boolean);
+function multiBox(id,f,value,onChange){
+  const cur=splitMulti(value),opts=f.o||[];
+  const extra=cur.filter(x=>!opts.includes(x));
+  const box=el("div",{id,class:"multi",role:"group","aria-label":f.l});
+  const emit=()=>{if(onChange)onChange(multiValue(box));};
+  for(const o of opts){
+    const cb=el("input",{type:"checkbox",value:o});cb.checked=cur.includes(o);cb.disabled=!canWrite&&!onChange;
+    cb.addEventListener("change",()=>{lab.classList.toggle("on",cb.checked);emit();});
+    const lab=el("label",{class:"chip"+(cb.checked?" on":"")},cb,o);
+    box.append(lab);
+  }
+  const otra=el("input",{type:"text",class:"multi-otra",placeholder:"Otra (escribe y separa con coma)",value:extra.join(", ")});
+  otra.addEventListener("input",emit);
+  box.append(otra);
+  return box;
+}
+function multiValue(box){
+  const sel=[...box.querySelectorAll("input[type=checkbox]:checked")].map(c=>c.value);
+  const otra=box.querySelector(".multi-otra");
+  return [...sel,...splitMulti(otra?otra.value:"")].join(", ");
+}
+function readForm(){const o={};for(const f of schema[active].fields){const e=$("f_"+f.k);if(!e)continue;if(f.t==="multi"){o[f.k]=multiValue(e);continue;}let v=e.value.trim();if(f.t==="number")v=v===""?"":Math.max(0,Math.round(num(v)));o[f.k]=v;}return o;}
 function updateLiveTotal(){const t=$("liveTotal");if(t)t.textContent=String(totalOf(active,readForm()));}
 function cancelEdit(){editingId=null;renderForm(defaultsFor());renderTable();}
 function defaultsFor(){const d={};if(schema[active].fields.some(f=>f.k==="fecha"))d.fecha=todayIso();if(sel.tramo){d.tramo=sel.tramo;const s=(subs[sel.tramo]||[]).find(x=>x.id===sel.sub);if(s)d.sector=s.name;}return d;}
@@ -874,7 +1079,7 @@ function cellFor(f,r){
   if(f.t==="tramo")return el("td",null,v?el("span",{class:"tramo",title:tName(v),text:tl(v)}):"—");
   if(f.t==="subtramo"){const o=subOf(r);if(v)return el("td",{text:String(v)});return o.s?el("td",{class:"derived",title:"Asignado por abscisa",text:o.s.name}):el("td",{text:"—"});}
   if(f.k==="estado")return el("td",null,v?el("span",{class:"tag "+(v==="Cerrado"?"ok":v==="Abierto"?"bad":"warn"),text:v}):"—");
-  if(f.t==="long")return el("td",{class:"long",text:v||""});
+  if(f.t==="long"||f.t==="multi")return el("td",{class:"long",text:v||""});
   if(/abs/i.test(f.k))return el("td",{class:"mono",text:v||""});
   return el("td",{text:v==null?"":String(v)});
 }
@@ -1029,7 +1234,7 @@ function renderSubTable(corte){
 }
 
 /* ---------- editor de estructura ---------- */
-const TYPES=[["text","Texto corto"],["long","Texto largo"],["number","Número"],["date","Fecha"],["time","Hora"],["select","Lista"],["tramo","Tramo"],["subtramo","Subtramo"]];
+const TYPES=[["text","Texto corto"],["long","Texto largo"],["number","Número"],["date","Fecha"],["time","Hora"],["select","Lista"],["multi","Selección múltiple"],["tramo","Tramo"],["subtramo","Subtramo"]];
 function armBtn(btn,label,fn){btn.addEventListener("click",()=>{if(!btn.classList.contains("armed")){btn.classList.add("armed");btn.textContent="¿Seguro?";setTimeout(()=>{btn.classList.remove("armed");btn.textContent=label;},3000);return;}fn();});}
 function renderCfg(){
   const selm=$("cfgMatrix");selm.textContent="";
@@ -1074,7 +1279,7 @@ function renderCfg(){
   fields.forEach((f,i)=>{
     const lab=el("input",{type:"text",value:f.l,"aria-label":"Nombre del campo"});lab.addEventListener("input",()=>f.l=lab.value);
     const typ=el("select",{"aria-label":"Tipo"},...TYPES.map(([v,t])=>el("option",{value:v,text:t})));typ.value=f.t;typ.addEventListener("change",()=>{f.t=typ.value;if(f.t!=="number")delete f.sum;renderCfg();});
-    const opts=el("input",{type:"text",class:"opts",placeholder:f.t==="select"?"Opciones separadas por coma":"—",value:(f.o||[]).join(", "),disabled:f.t!=="select","aria-label":"Opciones"});opts.addEventListener("input",()=>f.o=opts.value.split(",").map(s=>s.trim()).filter(Boolean));
+    const opts=el("input",{type:"text",class:"opts",placeholder:f.t==="select"||f.t==="multi"?"Opciones separadas por coma":"—",value:(f.o||[]).join(", "),disabled:f.t!=="select"&&f.t!=="multi","aria-label":"Opciones"});opts.addEventListener("input",()=>f.o=opts.value.split(",").map(s=>s.trim()).filter(Boolean));
     const sum=el("input",{type:"checkbox",disabled:f.t!=="number"});sum.checked=!!f.sum;sum.addEventListener("change",()=>f.sum=sum.checked);
     const req=el("input",{type:"checkbox"});req.checked=!!f.req;req.addEventListener("change",()=>f.req=req.checked);
     const del=el("button",{class:"btn small danger",type:"button",text:"Quitar"});armBtn(del,"Quitar",()=>{fields.splice(i,1);renderCfg();});
@@ -1236,6 +1441,8 @@ for(const id of["fDesde","fHasta","fQ"])$(id).addEventListener("input",()=>{rend
 $("btnExport").addEventListener("click",exportXlsx);
 $("selClear").addEventListener("click",()=>{sel={tramo:"",sub:""};refreshAll();});
 $("geoAll").addEventListener("click",()=>{sel={tramo:"",sub:""};refreshAll();});
+$("colorMode").addEventListener("change",e=>{colorMode=e.target.value;lsSet("sst-color",colorMode);renderMap();});
+{const cm=lsGet("sst-color");if(cm==="act"||cm==="sub"){colorMode=cm;$("colorMode").value=cm;}}
 let _rz;window.addEventListener("resize",()=>{clearTimeout(_rz);_rz=setTimeout(()=>{if(!$("mapCard").hidden)renderMap();if(active==="survey"&&svy.step===1)renderSurvey();},200);});
 $("dCorte").value=todayIso();
 $("dCorte").addEventListener("input",()=>{renderMap();renderDash();});
@@ -1257,6 +1464,12 @@ $("lgForm").addEventListener("submit",e=>{
   apiKey=k;uid=n;lsSet("sst-clave",k);lsSet("sst-nombre",n);$("lgErr").textContent="Verificando…";apiStart();
 });
 $("btnSalir").addEventListener("click",()=>{lsSet("sst-clave","");apiKey="";clearInterval(pollT);rows={campo:[],reuniones:[],pmt:[]};$("btnSalir").hidden=true;$("whoami").hidden=true;showLogin("");});
+loadLeaflet().then(ok=>{
+  if(!ok)return;
+  useLeaflet=true;
+  if(!$("mapCard").hidden&&!document.body.classList.contains("locked"))renderMap();
+  if(active==="survey"&&svy.step===1)renderSurvey();
+});
 (async function boot(){
   if(API_URL){
     apiKey=lsGet("sst-clave");uid=lsGet("sst-nombre");
