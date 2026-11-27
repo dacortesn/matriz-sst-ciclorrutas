@@ -46,6 +46,15 @@ function cambiarClaves() {
   mostrarClaves_();
 }
 
+/**
+ * Ejecútala después de escribir tus propias claves en
+ * Configuración del proyecto > Propiedades de la secuencia de comandos (CLAVE_EQUIPO, CLAVE_ADMIN):
+ * actualiza la hoja "_claves" con los valores vigentes.
+ */
+function actualizarHojaClaves() {
+  mostrarClaves_();
+}
+
 function claveNueva_(prefijo) {
   const c = 'abcdefghjkmnpqrstuvwxyz23456789';
   let s = '';
@@ -61,7 +70,7 @@ function mostrarClaves_() {
     ['Clave del equipo (personal de campo)', p.getProperty('CLAVE_EQUIPO')],
     ['Clave de coordinación (puede cambiar la estructura)', p.getProperty('CLAVE_ADMIN')],
     ['', ''],
-    ['Para cambiarlas: Extensiones > Apps Script > ejecutar cambiarClaves', '']
+    ['Para cambiarlas: Apps Script > Configuración del proyecto > Propiedades de la secuencia de comandos, y luego ejecutar actualizarHojaClaves (o ejecutar cambiarClaves para generarlas al azar)', '']
   ]);
   sh.getRange(1, 1, 2, 1).setFontWeight('bold');
   sh.autoResizeColumns(1, 2);
