@@ -171,6 +171,9 @@ tfoot td{font-weight:600;background:var(--soft);position:sticky;bottom:0}
 .multi .chip input{margin:0;width:auto;padding:0;accent-color:var(--accent)}
 .multi .chip.on{border-color:var(--accent);background:var(--accent-soft);font-weight:500}
 .multi .multi-otra{flex:1 1 220px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:7px 9px;min-width:0}
+.calc-line{display:flex;justify-content:space-between;align-items:baseline;padding:6px 12px;border:1px dashed var(--line);border-radius:6px;color:var(--muted);font-size:.9rem}
+.calc-line b{font-family:var(--mono);color:var(--ink)}
+.fld input.calc{background:var(--soft);color:var(--muted)}
 .mini-select{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 6px;font-size:.8rem}
 .lmap{width:100%;height:clamp(320px,56vh,620px);border:1px solid var(--line);border-radius:8px;z-index:0}
 .lmap.small{height:clamp(280px,46vh,460px)}
@@ -398,7 +401,7 @@ const DEFAULT_SCHEMA={
     {k:"tramo",l:"Tramo",t:"tramo",req:true},
     {k:"sector",l:"Sector / Subtramo",t:"subtramo"},
     {k:"abscisa",l:"Abscisa",t:"text"},
-    n("maestro","Maestro"),n("operativos","Operativos"),n("operarios","Operarios"),n("tecnicos","Técnicos"),n("aux_trafico","Aux. tráfico"),
+    n("maestro","Maestro"),n("oficiales","Oficiales"),n("ayudantes","Ayudantes"),{k:"operativos",l:"Operativos (oficiales + ayudantes)",t:"calc",of:["oficiales","ayudantes"]},n("operarios","Operarios"),n("tecnicos","Técnicos"),n("aux_trafico","Aux. tráfico"),
     {k:"maquinaria",l:"Maquinaria",t:"multi",full:true,o:["Retroexcavadora","Miniretroexcavadora","Minicargador","Excavadora","Motoniveladora","Vibrocompactador (rodillo)","Rana / canguro","Placa vibratoria","Volqueta","Mezcladora de concreto","Cortadora de concreto","Martillo demoledor / compresor","Planta eléctrica","Camión grúa"]}]},
   reuniones:{name:"Reuniones y recorridos",sheet:"REUNIONES-RECORRIDOS",numbered:true,totalLabel:"",fields:[
     {k:"fecha",l:"Fecha",t:"date",req:true},
@@ -446,7 +449,10 @@ const addDays=(iso,k)=>{const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+
 const fmtDate=iso=>{if(!iso)return"";const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);return m?`${m[3]}/${m[2]}/${m[1]}`:String(iso);};
 const num=v=>{const x=Number(v);return Number.isFinite(x)?x:0;};
 const sumFields=key=>schema[key].fields.filter(f=>f.t==="number"&&f.sum);
-const totalOf=(key,r)=>sumFields(key).reduce((s,f)=>s+num(r[f.k]),0);
+/* campos calculados (t:"calc"): suma de otros campos. Si un registro antiguo no tiene esas partes, se usa su valor guardado. */
+const calcHasParts=(f,r)=>(f.of||[]).some(k=>r[k]!==""&&r[k]!=null);
+const calcVal=(f,r)=>calcHasParts(f,r)?(f.of||[]).reduce((s,k)=>s+num(r[k]),0):(r[f.k]===""||r[f.k]==null?"":num(r[f.k]));
+const totalOf=(key,r)=>sumFields(key).reduce((s,f)=>s+num(r[f.k]),0)+schema[key].fields.filter(f=>f.t==="calc"&&!calcHasParts(f,r)).reduce((s,f)=>s+num(r[f.k]),0);
 const hasTotal=key=>sumFields(key).length>0;
 const sortRows=list=>list.slice().sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||"")||(b._ts||0)-(a._ts||0));
 const fmtK=km=>{const k=Math.floor(km+1e-9),m=Math.round((km-k)*1000);return m?`K${k}+${String(m).padStart(3,"0")}`:`K${k}`;};
@@ -469,7 +475,14 @@ function lsLoad(){try{const d=JSON.parse(localStorage.getItem(LS)||"null");if(d)
 function lsSave(){try{localStorage.setItem(LS,JSON.stringify({rows,cfg:cfgPayload(schema,subs)}));}catch(e){}}
 function applyCfg(c){
   const out=clone(DEFAULT_SCHEMA);
-  for(const k of KEYS)if(c&&c[k]&&Array.isArray(c[k].fields))out[k].fields=c[k].fields;
+  for(const k of KEYS)if(c&&c[k]&&Array.isArray(c[k].fields))out[k].fields=clone(c[k].fields);
+  // estructura guardada antes de separar oficiales y ayudantes: se actualiza sola
+  const fc=out.campo.fields;
+  if(!fc.some(f=>f.k==="oficiales")){
+    const i=fc.findIndex(f=>f.k==="operativos");
+    const nuevos=DEFAULT_SCHEMA.campo.fields.filter(f=>f.k==="oficiales"||f.k==="ayudantes"||f.k==="operativos").map(clone);
+    if(i>=0)fc.splice(i,1,...nuevos);else fc.push(...nuevos);
+  }
   schema=out;
   const tr=(c&&Array.isArray(c.tramos)&&c.tramos.length)?c.tramos:DEFAULT_TRAMOS;
   TRAMOS=tr.map(t=>String(t.id));TRAMO_NAMES=Object.fromEntries(tr.map(t=>[String(t.id),t.name||""]));
@@ -733,7 +746,8 @@ function svInput(f){
 function svStepper(f){
   const id="sv_"+f.k;
   const inp=el("input",{id,type:"number",min:"0",step:"1",inputmode:"numeric",value:String(num(svy.data[f.k]))});
-  const set=v=>{v=Math.max(0,Math.round(num(v)));svy.data[f.k]=v;inp.value=String(v);const t=$("svTotal");if(t)t.textContent=String(totalOf(svy.tipo,svy.data));};
+  const set=v=>{v=Math.max(0,Math.round(num(v)));svy.data[f.k]=v;inp.value=String(v);const t=$("svTotal");if(t)t.textContent=String(totalOf(svy.tipo,svy.data));
+    for(const cf of schema[svy.tipo].fields)if(cf.t==="calc"){const e=$("svCalc_"+cf.k);if(e)e.textContent=String(calcVal(cf,svy.data)||0);}};
   inp.addEventListener("input",()=>set(inp.value));
   return el("div",{class:"stepper"},el("label",{for:id,text:f.l}),el("div",{class:"ctl"},
     el("button",{type:"button","aria-label":"Restar uno a "+f.l,text:"−",onclick:()=>set(num(svy.data[f.k])-1)}),inp,
@@ -820,9 +834,10 @@ function renderSurvey(){
   if(svy.step===2){
     const where=`Tramo ${svy.data.tramo||"—"}${svy.data.sector?" · "+svy.data.sector:""}${svy.data.abscisa?" · "+svy.data.abscisa:""}`;
     head("Paso 3 de 4 · "+where, svy.tipo==="campo"?"¿Cuántas personas hay en el frente?":svy.tipo==="pmt"?"¿Qué señalización está instalada?":"Detalle de la actividad");
-    const nums=rest.filter(f=>f.t==="number"),others=rest.filter(f=>f.t!=="number");
+    const nums=rest.filter(f=>f.t==="number"),others=rest.filter(f=>f.t!=="number"&&f.t!=="calc");
     if(nums.length){
       body.append(el("div",null,...nums.map(svStepper)));
+      for(const cf of rest.filter(f=>f.t==="calc"))body.append(el("div",{class:"calc-line"},el("span",{text:cf.l}),el("b",{id:"svCalc_"+cf.k,text:String(calcVal(cf,svy.data)||0)})));
       if(hasTotal(svy.tipo))body.append(el("div",{class:"totalbox"},el("span",{text:sc.totalLabel||"Total"}),el("b",{id:"svTotal",text:String(totalOf(svy.tipo,svy.data))})));
     }
     for(const f of others){
@@ -837,8 +852,8 @@ function renderSurvey(){
     head("Paso 4 de 4","Revisa y envía");
     const dl=el("dl",{class:"review"});
     for(const f of sc.fields){
-      let v=svy.data[f.k];
-      if(f.t==="number"&&!num(v))continue;
+      let v=f.t==="calc"?calcVal(f,svy.data):svy.data[f.k];
+      if((f.t==="number"||f.t==="calc")&&!num(v))continue;
       if(v===""||v==null){if(f.t==="subtramo"){const o=subOf(svy.data);if(o.s)v=o.s.name+" (por abscisa)";else continue;}else continue;}
       if(f.t==="date")v=fmtDate(v);if(f.t==="tramo")v=tName(v);
       dl.append(el("dt",{text:f.l}),el("dd",{text:String(v)}));
@@ -869,6 +884,7 @@ function renderSurvey(){
 async function saveRecord(key,data,existingId){
   const existing=existingId?rows[key].find(r=>r.id===existingId):null;
   const body=Object.assign({},existing?stripMeta(existing):{},data,{_ts:existing&&existing._ts||Date.now(),_upd:Date.now()});
+  for(const f of schema[key].fields)if(f.t==="calc"&&calcHasParts(f,body))body[f.k]=calcVal(f,body);
   if(uid)body[existing?"_editedBy":"_createdBy"]=uid;
   if(mode==="db"){const col=db.collection("reg_"+key);if(existingId)await col.doc(existingId).set(body);else await col.doc().set(body);}
   else if(mode==="api"){
@@ -986,6 +1002,7 @@ function renderForm(values){
     if(f.t==="tramo"){inp=el("select",{id,name:f.k},el("option",{value:"",text:"—"}),...TRAMOS.map(t=>el("option",{value:t,text:tName(t)+(isSB(t)?" (stand by)":"")})));inp.addEventListener("change",fillSubOptions);}
     else if(f.t==="subtramo"){inp=el("select",{id,name:f.k,"data-sub":"1"});}
     else if(f.t==="multi"){inp=multiBox(id,f,values[f.k],null);}
+    else if(f.t==="calc"){inp=el("input",{id,name:f.k,type:"text",class:"calc",readonly:true,tabindex:"-1",value:String(calcVal(f,values)||0),"aria-label":f.l+" (calculado)"});}
     else if(f.t==="select"){inp=el("select",{id,name:f.k},el("option",{value:"",text:"—"}),...(f.o||[]).map(o=>el("option",{value:o,text:o})));}
     else if(f.t==="long"){inp=el("textarea",{id,name:f.k,rows:"2"});}
     else inp=el("input",{id,name:f.k,type:f.t==="number"?"number":f.t==="date"?"date":f.t==="time"?"time":"text",min:f.t==="number"?"0":null,step:f.t==="number"?"1":null,inputmode:f.t==="number"?"numeric":null,placeholder:/abs/i.test(f.k)?"K6+440":null});
@@ -999,7 +1016,7 @@ function renderForm(values){
   if(editingId)acts.append(el("button",{class:"btn ghost",type:"button",onclick:cancelEdit,text:"Cancelar edición"}));
   acts.append(el("button",{class:"btn primary",type:"submit",disabled:!canWrite,text:editingId?"Guardar cambios":"Agregar registro"}));
   form.append(acts);
-  for(const f of sc.fields){const e=$("f_"+f.k);if(e&&values[f.k]!=null&&f.t!=="subtramo"&&f.t!=="multi")e.value=values[f.k];}
+  for(const f of sc.fields){const e=$("f_"+f.k);if(e&&values[f.k]!=null&&f.t!=="subtramo"&&f.t!=="multi"&&f.t!=="calc")e.value=values[f.k];}
   fillSubOptions(values.sector);
   $("formTitle").textContent=editingId?"Editar registro":"Nuevo registro";
   updateLiveTotal();
@@ -1035,8 +1052,8 @@ function multiValue(box){
   const otra=box.querySelector(".multi-otra");
   return [...sel,...splitMulti(otra?otra.value:"")].join(", ");
 }
-function readForm(){const o={};for(const f of schema[active].fields){const e=$("f_"+f.k);if(!e)continue;if(f.t==="multi"){o[f.k]=multiValue(e);continue;}let v=e.value.trim();if(f.t==="number")v=v===""?"":Math.max(0,Math.round(num(v)));o[f.k]=v;}return o;}
-function updateLiveTotal(){const t=$("liveTotal");if(t)t.textContent=String(totalOf(active,readForm()));}
+function readForm(){const o={};for(const f of schema[active].fields){const e=$("f_"+f.k);if(!e)continue;if(f.t==="calc")continue;if(f.t==="multi"){o[f.k]=multiValue(e);continue;}let v=e.value.trim();if(f.t==="number")v=v===""?"":Math.max(0,Math.round(num(v)));o[f.k]=v;}return o;}
+function updateLiveTotal(){const base=editingId?rows[active].find(r=>r.id===editingId):null;const d=Object.assign({},base||{},readForm());const t=$("liveTotal");if(t)t.textContent=String(totalOf(active,d));for(const f of schema[active].fields)if(f.t==="calc"){const e=$("f_"+f.k);if(e)e.value=String(calcVal(f,d)||0);}}
 function cancelEdit(){editingId=null;renderForm(defaultsFor());renderTable();}
 function defaultsFor(){const d={};if(schema[active].fields.some(f=>f.k==="fecha"))d.fecha=todayIso();if(sel.tramo){d.tramo=sel.tramo;const s=(subs[sel.tramo]||[]).find(x=>x.id===sel.sub);if(s)d.sector=s.name;}return d;}
 const stripMeta=r=>{const o=Object.assign({},r);delete o.id;return o;};
@@ -1076,6 +1093,7 @@ function cellFor(f,r){
   const v=r[f.k];
   if(f.t==="date")return el("td",{class:"mono",text:fmtDate(v)||"—"});
   if(f.t==="number")return el("td",{class:"num",text:v===""||v==null?"":String(v)});
+  if(f.t==="calc"){const c=calcVal(f,r);return el("td",{class:"num",style:"font-weight:600",title:calcHasParts(f,r)?(f.of||[]).join(" + "):"Valor registrado (registro anterior a la separación)",text:c===""?"":String(c)});}
   if(f.t==="tramo")return el("td",null,v?el("span",{class:"tramo",title:tName(v),text:tl(v)}):"—");
   if(f.t==="subtramo"){const o=subOf(r);if(v)return el("td",{text:String(v)});return o.s?el("td",{class:"derived",title:"Asignado por abscisa",text:o.s.name}):el("td",{text:"—"});}
   if(f.k==="estado")return el("td",null,v?el("span",{class:"tag "+(v==="Cerrado"?"ok":v==="Abierto"?"bad":"warn"),text:v}):"—");
@@ -1089,7 +1107,7 @@ function renderTable(){
   if(!rows[active].length){wrap.append(el("div",{class:"empty"},el("b",{text:"Sin registros todavía"}),"Llena el formulario para agregar el primero."));return;}
   if(!list.length){wrap.append(el("div",{class:"empty"},el("b",{text:"Nada coincide"}),"Cambia la selección del mapa, las fechas o la búsqueda."));return;}
   const tot=hasTotal(active);
-  const head=el("tr",null,sc.numbered?el("th",{class:"num",text:"N°"}):null,...sc.fields.map(f=>el("th",{class:f.t==="number"?"num":null,text:f.l})),tot?el("th",{class:"num",text:sc.totalLabel||"Total"}):null,canWrite?el("th",{text:""}):null);
+  const head=el("tr",null,sc.numbered?el("th",{class:"num",text:"N°"}):null,...sc.fields.map(f=>el("th",{class:f.t==="number"||f.t==="calc"?"num":null,text:f.l})),tot?el("th",{class:"num",text:sc.totalLabel||"Total"}):null,canWrite?el("th",{text:""}):null);
   const numbering=new Map(sortRows(rows[active]).reverse().map((r,i)=>[r.id,i+1]));
   const body=el("tbody");
   for(const r of list){
@@ -1110,7 +1128,7 @@ function renderTable(){
   let foot=null;
   if(tot){
     const cells=[];if(sc.numbered)cells.push(el("td"));
-    sc.fields.forEach((f,i)=>cells.push(el("td",{class:f.t==="number"?"num":null,text:f.t==="number"&&f.sum?String(list.reduce((s,r)=>s+num(r[f.k]),0)):i===0?"Totales":""})));
+    sc.fields.forEach((f,i)=>cells.push(el("td",{class:f.t==="number"||f.t==="calc"?"num":null,text:f.t==="number"&&f.sum?String(list.reduce((s,r)=>s+num(r[f.k]),0)):f.t==="calc"?String(list.reduce((s,r)=>s+num(calcVal(f,r)),0)):i===0?"Totales":""})));
     cells.push(el("td",{class:"num total",text:String(list.reduce((s,r)=>s+totalOf(active,r),0))}));
     if(canWrite)cells.push(el("td"));
     foot=el("tfoot",null,el("tr",null,...cells));
@@ -1234,7 +1252,7 @@ function renderSubTable(corte){
 }
 
 /* ---------- editor de estructura ---------- */
-const TYPES=[["text","Texto corto"],["long","Texto largo"],["number","Número"],["date","Fecha"],["time","Hora"],["select","Lista"],["multi","Selección múltiple"],["tramo","Tramo"],["subtramo","Subtramo"]];
+const TYPES=[["text","Texto corto"],["long","Texto largo"],["number","Número"],["calc","Suma de campos"],["date","Fecha"],["time","Hora"],["select","Lista"],["multi","Selección múltiple"],["tramo","Tramo"],["subtramo","Subtramo"]];
 function armBtn(btn,label,fn){btn.addEventListener("click",()=>{if(!btn.classList.contains("armed")){btn.classList.add("armed");btn.textContent="¿Seguro?";setTimeout(()=>{btn.classList.remove("armed");btn.textContent=label;},3000);return;}fn();});}
 function renderCfg(){
   const selm=$("cfgMatrix");selm.textContent="";
@@ -1309,7 +1327,7 @@ async function exportXlsx(){
   for(const k of KEYS){
     const sc=schema[k],tot=hasTotal(k);
     const aoa=[[...(sc.numbered?["N°"]:[]),...sc.fields.map(f=>f.l),...(tot?[sc.totalLabel||"Total"]:[])]];
-    sortRows(rows[k]).reverse().forEach((r,i)=>aoa.push([...(sc.numbered?[i+1]:[]),...sc.fields.map(f=>{const v=r[f.k];if(f.t==="date")return fmtDate(v);if(f.t==="number"||f.t==="tramo")return v===""||v==null?"":num(v);if(f.t==="subtramo")return v||subOf(r).s?.name||"";return v??"";}),...(tot?[totalOf(k,r)]:[])]));
+    sortRows(rows[k]).reverse().forEach((r,i)=>aoa.push([...(sc.numbered?[i+1]:[]),...sc.fields.map(f=>{const v=r[f.k];if(f.t==="date")return fmtDate(v);if(f.t==="calc"){const c=calcVal(f,r);return c===""?"":num(c);}if(f.t==="number"||f.t==="tramo")return v===""||v==null?"":num(v);if(f.t==="subtramo")return v||subOf(r).s?.name||"";return v??"";}),...(tot?[totalOf(k,r)]:[])]));
     const ws=XLSX.utils.aoa_to_sheet(aoa);ws["!cols"]=aoa[0].map(h=>({wch:Math.max(10,String(h).length+2)}));
     XLSX.utils.book_append_sheet(wb,ws,sc.sheet.slice(0,31));
   }
@@ -1357,7 +1375,7 @@ async function importXlsx(file){
       if(!cols.length)continue;
       aoa.slice(1).forEach((r,ri)=>{
         const d={};let any=false;
-        for(const[f,i]of cols){let v=r[i];if(f.t==="date")v=toIso(v);else if(f.t==="number")v=v===""?"":Math.max(0,Math.round(num(v)));else if(f.t==="tramo")v=v===""?"":String(parseInt(v,10)||String(v).trim());else v=String(v??"").trim();d[f.k]=v;if(v!==""&&v!==0&&f.t!=="number")any=true;}
+        for(const[f,i]of cols){let v=r[i];if(f.t==="date")v=toIso(v);else if(f.t==="number"||f.t==="calc")v=v===""?"":Math.max(0,Math.round(num(v)));else if(f.t==="tramo")v=v===""?"":String(parseInt(v,10)||String(v).trim());else v=String(v??"").trim();d[f.k]=v;if(v!==""&&v!==0&&f.t!=="number")any=true;}
         if(!any||!d.tramo&&!d.fecha)return;
         d._ts=Date.now()+ri;d._upd=Date.now();if(uid)d._createdBy=uid;
         plan.push([k,d]);
