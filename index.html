@@ -1282,6 +1282,23 @@ const CIERRE_HORA="17:00",CIERRE_VENTANA=15,AUTO_DESDE="2026-12-04",AUTO_ATRAS=7
 const AUTO_NOTA="Reporte generado automáticamente por falta de registro de personal en campo";
 const isAuto=r=>String(r._auto||"")==="1"||String(r.id||"").startsWith("auto-");
 const esDomingo=iso=>new Date(iso+"T12:00:00").getDay()===0;
+/* festivos de Colombia (Ley 51 de 1983 / Ley Emiliani): fijos, trasladables al lunes y los que dependen de la Pascua */
+const _fest={};
+function festivosDe(y){
+  if(_fest[y])return _fest[y];
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451);
+  const pascua=`${y}-${String(Math.floor((h+l-7*m+114)/31)).padStart(2,"0")}-${String((h+l-7*m+114)%31+1).padStart(2,"0")}`;
+  const iso=(mo,da)=>`${y}-${String(mo).padStart(2,"0")}-${String(da).padStart(2,"0")}`;
+  const lunes=s=>{const w=new Date(s+"T12:00:00").getDay();return w===1?s:addDays(s,(8-w)%7);};
+  const out={};
+  for(const[mo,da,n]of[[1,1,"Año Nuevo"],[5,1,"Día del Trabajo"],[7,20,"Independencia"],[8,7,"Batalla de Boyacá"],[12,8,"Inmaculada Concepción"],[12,25,"Navidad"]])out[iso(mo,da)]=n;
+  for(const[mo,da,n]of[[1,6,"Reyes Magos"],[3,19,"San José"],[6,29,"San Pedro y San Pablo"],[8,15,"Asunción de la Virgen"],[10,12,"Día de la Raza"],[11,1,"Todos los Santos"],[11,11,"Independencia de Cartagena"]])out[lunes(iso(mo,da))]=n;
+  out[addDays(pascua,-3)]="Jueves Santo";out[addDays(pascua,-2)]="Viernes Santo";
+  out[addDays(pascua,43)]="Ascensión del Señor";out[addDays(pascua,64)]="Corpus Christi";out[addDays(pascua,71)]="Sagrado Corazón";
+  return _fest[y]=out;
+}
+const festivo=iso=>festivosDe(Number(String(iso).slice(0,4)))[iso]||"";
+const noLaboral=iso=>esDomingo(iso)||!!festivo(iso);
 function frenteDe(r){
   const o=subOf(r);
   if(o.s)return{key:o.s.id,tramo:String(r.tramo),s:o.s};
@@ -1325,7 +1342,7 @@ function datosAuto(dia,u){
 function diasPorCerrar(){
   const hoy=todayIso(),out=[];
   let d=addDays(hoy,-AUTO_ATRAS);if(d<AUTO_DESDE)d=AUTO_DESDE;
-  for(;d<=hoy;d=addDays(d,1))if(!esDomingo(d)&&jornadaCerrada(d))out.push(d);
+  for(;d<=hoy;d=addDays(d,1))if(!noLaboral(d)&&jornadaCerrada(d))out.push(d);
   return out;
 }
 let autoBusy=false;
@@ -1362,7 +1379,7 @@ async function autoCierre(){
 function filasCierre(dia){
   const out=[];const vistos=new Set();
   for(const r of rows.campo)if(isAuto(r)&&r.fecha===dia&&!isSB(r.tramo)){const f=frenteDe(r);vistos.add(f.key);out.push({f,origen:r._origen||"",d:r,estado:"auto"});}
-  const cerrada=jornadaCerrada(dia),cuenta=dia>=AUTO_DESDE&&!esDomingo(dia);
+  const cerrada=jornadaCerrada(dia),cuenta=dia>=AUTO_DESDE&&!noLaboral(dia);
   for(const u of frentesSinReporte(dia))if(!vistos.has(u.f.key))out.push({f:u.f,origen:u.fecha,d:datosAuto(dia,u),estado:!cerrada?"pendiente":cuenta?"porgenerar":"sinauto"});
   return out.filter(x=>matchSel(x.d)).sort((a,b)=>Number(a.f.tramo)-Number(b.f.tramo)||(a.f.s?num(a.f.s.ini):0)-(b.f.s?num(b.f.s.ini):0));
 }
@@ -1380,6 +1397,7 @@ function renderCierre(){
   est.textContent=dia>todayIso()?"Fecha futura: todavía no hay jornada.":
     !cerrada?`Jornada en curso · preliminar. A las ${CIERRE_HORA} los frentes que sigan sin reporte se registran solos en la matriz con su último registro.`:
     esDomingo(dia)?"Domingo: no se generan reportes automáticos.":
+    festivo(dia)?`Festivo (${festivo(dia)}): no se generan reportes automáticos.`:
     dia<AUTO_DESDE?`Antes del ${fmtDate(AUTO_DESDE)} no se generaban reportes automáticos; se muestra cómo quedaría.`:
     `Jornada cerrada a las ${CIERRE_HORA}. Se tienen en cuenta los frentes con personal reportado en los últimos ${CIERRE_VENTANA} días.`;
   const k=$("cKpis");k.textContent="";
