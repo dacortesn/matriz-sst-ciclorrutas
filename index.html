@@ -136,6 +136,8 @@ td.mono{font-family:var(--mono)}
 td.total{font-weight:600;background:var(--accent-soft)}
 td.derived{color:var(--muted);font-style:italic}
 tr.editing td{background:var(--warn-soft)}
+tr.auto td{background:#fff8e1;color:#6b5a2e}
+tr.auto td:first-child{box-shadow:inset 3px 0 0 #e8a317}
 tbody tr:hover td{background:var(--soft)}
 tbody tr.clickable{cursor:pointer}
 td.acts{display:flex;gap:4px}
@@ -326,6 +328,21 @@ details.cfg-tramo[open]{padding-bottom:12px}
     </div>
   </section>
 
+  <!-- CIERRE DE JORNADA: frentes sin reporte, con su último registro -->
+  <section id="viewCierre" hidden>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="filters">
+        <label for="cFecha" class="hint">Día</label>
+        <input type="date" id="cFecha">
+        <button class="btn small ghost" id="cHoy" type="button">Hoy</button>
+        <button class="btn small primary" id="cExport" type="button">Descargar reporte (.xlsx)</button>
+      </div>
+      <p class="hint" id="cEstado"></p>
+      <div class="kpis" id="cKpis"></div>
+      <div class="card"><div class="card-h"><h2 id="cTitulo">Frentes sin reporte de personal</h2><span class="hint">Se toma el último registro reportado de cada frente</span></div><div class="tablewrap" id="cTable"></div></div>
+    </div>
+  </section>
+
   <!-- MATRICES -->
   <section id="viewData" hidden>
     <div style="display:flex;flex-direction:column;gap:16px">
@@ -402,7 +419,8 @@ const DEFAULT_SCHEMA={
     {k:"sector",l:"Sector / Subtramo",t:"subtramo"},
     {k:"abscisa",l:"Abscisa",t:"text"},
     n("maestro","Maestro"),n("oficiales","Oficiales"),n("ayudantes","Ayudantes"),{k:"operativos",l:"Operativos (oficiales + ayudantes)",t:"calc",of:["oficiales","ayudantes"]},n("operarios","Operarios"),n("tecnicos","Técnicos"),n("aux_trafico","Aux. tráfico"),
-    {k:"maquinaria",l:"Maquinaria",t:"multi",full:true,o:["Retroexcavadora","Miniretroexcavadora","Minicargador","Excavadora","Motoniveladora","Vibrocompactador (rodillo)","Rana / canguro","Placa vibratoria","Volqueta","Mezcladora de concreto","Cortadora de concreto","Martillo demoledor / compresor","Planta eléctrica","Camión grúa"]}]},
+    {k:"maquinaria",l:"Maquinaria",t:"multi",full:true,o:["Retroexcavadora","Miniretroexcavadora","Minicargador","Excavadora","Motoniveladora","Vibrocompactador (rodillo)","Rana / canguro","Placa vibratoria","Volqueta","Mezcladora de concreto","Cortadora de concreto","Martillo demoledor / compresor","Planta eléctrica","Camión grúa"]},
+    {k:"observaciones",l:"Observaciones",t:"long",full:true}]},
   reuniones:{name:"Reuniones y recorridos",sheet:"REUNIONES-RECORRIDOS",numbered:true,totalLabel:"",fields:[
     {k:"fecha",l:"Fecha",t:"date",req:true},
     {k:"hora",l:"Hora",t:"time"},
@@ -483,6 +501,8 @@ function applyCfg(c){
     const nuevos=DEFAULT_SCHEMA.campo.fields.filter(f=>f.k==="oficiales"||f.k==="ayudantes"||f.k==="operativos").map(clone);
     if(i>=0)fc.splice(i,1,...nuevos);else fc.push(...nuevos);
   }
+  // columna de observaciones (donde queda la anotación de los reportes automáticos)
+  if(!fc.some(f=>f.k==="observaciones"))fc.push(clone(DEFAULT_SCHEMA.campo.fields.find(f=>f.k==="observaciones")));
   schema=out;
   const tr=(c&&Array.isArray(c.tramos)&&c.tramos.length)?c.tramos:DEFAULT_TRAMOS;
   TRAMOS=tr.map(t=>String(t.id));TRAMO_NAMES=Object.fromEntries(tr.map(t=>[String(t.id),t.name||""]));
@@ -683,7 +703,7 @@ const tName=t=>`Tramo ${String(t).padStart(2,"0")}${TRAMO_NAMES[t]?" · "+TRAMO_
 function avance(list){let L=0,A=0;for(const s of list){const l=Math.max(0,num(s.fin)-num(s.ini));L+=l;A+=l*num(s.pct);}return L?A/L:0;}
 
 /* ---------- navegación ---------- */
-const HASH={survey:"encuesta",dash:"dashboard",campo:"matriz-campo",reuniones:"matriz-reuniones",pmt:"matriz-pmt",cfg:"estructura"};
+const HASH={survey:"encuesta",dash:"dashboard",cierre:"sin-reporte",campo:"matriz-campo",reuniones:"matriz-reuniones",pmt:"matriz-pmt",cfg:"estructura"};
 const fromHash=h=>Object.keys(HASH).find(k=>HASH[k]===h)||null;
 let lastMatrix="campo";
 function go(key){
@@ -706,6 +726,7 @@ function renderTabs(){
   main.append(
     mb("survey","Encuesta","Registrar información de campo",active==="survey"),
     mb("dash","Dashboard","Estado del proyecto en vivo",active==="dash"),
+    mb("cierre","Sin reporte","Frentes sin personal reportado en el día",active==="cierre"),
     mb(lastMatrix,"Matriz",`${total} registros · editar y exportar`,inMatrix));
   const nav=$("tabs");nav.textContent="";nav.hidden=!inMatrix;
   if(!inMatrix)return;
@@ -886,6 +907,7 @@ async function saveRecord(key,data,existingId){
   const body=Object.assign({},existing?stripMeta(existing):{},data,{_ts:existing&&existing._ts||Date.now(),_upd:Date.now()});
   for(const f of schema[key].fields)if(f.t==="calc"&&calcHasParts(f,body))body[f.k]=calcVal(f,body);
   if(uid)body[existing?"_editedBy":"_createdBy"]=uid;
+  if(key==="campo"&&!existing)setTimeout(autoCierre,800); // si ya había un reporte automático de ese día y frente, se quita
   if(mode==="db"){const col=db.collection("reg_"+key);if(existingId)await col.doc(existingId).set(body);else await col.doc().set(body);}
   else if(mode==="api"){
     const id=existingId||newId();
@@ -1111,7 +1133,7 @@ function renderTable(){
   const numbering=new Map(sortRows(rows[active]).reverse().map((r,i)=>[r.id,i+1]));
   const body=el("tbody");
   for(const r of list){
-    const tr=el("tr",{class:r.id===editingId?"editing":null});
+    const tr=el("tr",{class:r.id===editingId?"editing":active==="campo"&&isAuto(r)?"auto":null,title:active==="campo"&&isAuto(r)?AUTO_NOTA:null});
     if(sc.numbered)tr.append(el("td",{class:"num",text:String(numbering.get(r.id))}));
     for(const f of sc.fields)tr.append(cellFor(f,r));
     if(tot)tr.append(el("td",{class:"num total",text:String(totalOf(active,r))}));
@@ -1177,7 +1199,7 @@ function renderDash(){
   const actSem=reu.filter(r=>r.fecha&&r.fecha<=corte&&r.fecha>addDays(corte,-7)).length;
   const k=$("dKpis");k.textContent="";
   k.append(
-    kpi("Personal en campo",String(pplHoy),`${fmtDate(corte)} · ${hoy.length} reportes`),
+    kpi("Personal en campo",String(pplHoy),`${fmtDate(corte)} · ${hoy.length} reportes`+(hoy.some(isAuto)?` (${hoy.filter(isAuto).length} automáticos por falta de registro)`:"")),
     kpi("Frentes activos",String(frentes),"Subtramos con personal en la fecha"),
     kpi("Promedio diario 7 días",diasSem?(pplSem/diasSem).toFixed(1):"0",`${diasSem} días con reporte en la semana`),
     kpi("Compromisos pendientes",String(pend.length),venc.length?`${venc.length} vencidos`:"Ninguno vencido",venc.length?"bad":null),
@@ -1249,6 +1271,158 @@ function renderSubTable(corte){
   }
   const head=el("tr",null,...["Tramo","Subtramo","Abscisas","Avance programado","Actividad de campo","Último reporte","Personal en la fecha","Elementos PMT (último)","Última reunión/recorrido","Compromisos abiertos"].map((h,i)=>el("th",{class:(i===3||i>=6)&&i!==8?"num":null,text:h})));
   wrap.append(el("table",null,el("thead",null,head),body));
+}
+
+/* ---------- cierre de jornada: frentes sin reporte de personal ----------
+   Al terminar la jornada (CIERRE_HORA), cada frente (subtramo) que tuvo personal reportado en los últimos
+   CIERRE_VENTANA días y no reportó ese día recibe en la matriz un registro automático con los datos de su
+   último registro real y la anotación AUTO_NOTA. El id es fijo por día y frente, así que aunque varias
+   personas tengan el aplicativo abierto no se duplica. Si después llega el reporte real, el automático se borra. */
+const CIERRE_HORA="17:00",CIERRE_VENTANA=15,AUTO_DESDE="2026-12-04",AUTO_ATRAS=7;
+const AUTO_NOTA="Reporte generado automáticamente por falta de registro de personal en campo";
+const isAuto=r=>String(r._auto||"")==="1"||String(r.id||"").startsWith("auto-");
+const esDomingo=iso=>new Date(iso+"T12:00:00").getDay()===0;
+function frenteDe(r){
+  const o=subOf(r);
+  if(o.s)return{key:o.s.id,tramo:String(r.tramo),s:o.s};
+  const a=String(r.abscisa||r.sector||"sin-abscisa").toUpperCase().replace(/[^A-Z0-9+]/g,"");
+  return{key:"T"+r.tramo+"_"+a,tramo:String(r.tramo),s:null};
+}
+const autoId=(dia,key)=>"auto-"+dia+"-"+String(key).replace(/[^\w+-]/g,"_");
+/* ¿ya terminó la jornada de ese día? */
+function jornadaCerrada(dia){
+  const hoy=todayIso();if(dia<hoy)return true;if(dia>hoy)return false;
+  const t=new Date(),[h,m]=CIERRE_HORA.split(":").map(Number);return t.getHours()*60+t.getMinutes()>=h*60+m;
+}
+/* frentes sin reporte real en "dia", con su último registro real anterior (dentro de la ventana) */
+function frentesSinReporte(dia){
+  const reales=rows.campo.filter(r=>r.fecha&&r.tramo&&!isAuto(r)&&!isSB(r.tramo));
+  const conReporte=new Set(reales.filter(r=>r.fecha===dia).map(r=>frenteDe(r).key));
+  const desde=addDays(dia,-CIERRE_VENTANA),ult={};
+  for(const r of reales){
+    if(r.fecha>=dia||r.fecha<desde)continue;
+    const f=frenteDe(r);if(conReporte.has(f.key))continue;
+    const u=ult[f.key];
+    if(!u||r.fecha>u.fecha)ult[f.key]={fecha:r.fecha,f,recs:[r]};else if(r.fecha===u.fecha)u.recs.push(r);
+  }
+  return Object.values(ult).sort((a,b)=>Number(a.f.tramo)-Number(b.f.tramo)||(a.f.s?num(a.f.s.ini):0)-(b.f.s?num(b.f.s.ini):0)||a.f.key.localeCompare(b.f.key));
+}
+/* registro automático: el último día reportado del frente (si hubo varios registros ese día, se suman) */
+function datosAuto(dia,u){
+  const sc=schema.campo,d={};
+  for(const f of sc.fields){
+    if(f.t==="number")d[f.k]=u.recs.reduce((s,r)=>s+num(r[f.k]),0);
+    else if(f.t==="multi")d[f.k]=[...new Set(u.recs.flatMap(r=>splitMulti(r[f.k])))].join(", ");
+  }
+  for(const f of sc.fields)if(f.t==="calc")d[f.k]=u.recs.reduce((s,r)=>s+num(calcVal(f,r)),0);
+  const abs=[...new Set(u.recs.map(r=>String(r.abscisa||"").trim()).filter(Boolean))].join(" / ");
+  Object.assign(d,{fecha:dia,tramo:u.f.tramo,sector:u.f.s?u.f.s.name:(u.recs[0].sector||""),abscisa:abs,
+    observaciones:`${AUTO_NOTA}. Datos tomados del último registro (${fmtDate(u.fecha)}).`,
+    _auto:"1",_origen:u.fecha,_ts:Date.now(),_upd:Date.now(),_createdBy:"Automático (cierre de jornada)"});
+  return d;
+}
+/* días cuyo cierre se genera: desde AUTO_DESDE (o los últimos AUTO_ATRAS días), sin domingos, ya cerrados */
+function diasPorCerrar(){
+  const hoy=todayIso(),out=[];
+  let d=addDays(hoy,-AUTO_ATRAS);if(d<AUTO_DESDE)d=AUTO_DESDE;
+  for(;d<=hoy;d=addDays(d,1))if(!esDomingo(d)&&jornadaCerrada(d))out.push(d);
+  return out;
+}
+let autoBusy=false;
+async function autoCierre(){
+  if(autoBusy||!canWrite||document.body.classList.contains("locked"))return;
+  if(mode==="api"&&!apiKey)return;
+  autoBusy=true;
+  try{
+    const crear=[],borrar=[];
+    const ids=new Set(rows.campo.map(r=>String(r.id)));
+    for(const dia of diasPorCerrar())for(const u of frentesSinReporte(dia)){const id=autoId(dia,u.f.key);if(!ids.has(id))crear.push({id,data:datosAuto(dia,u)});}
+    // si después llegó el reporte real de ese día y frente, el automático sobra
+    const reales=new Set(rows.campo.filter(r=>!isAuto(r)&&r.fecha).map(r=>r.fecha+"|"+frenteDe(r).key));
+    for(const r of rows.campo)if(isAuto(r)&&reales.has(r.fecha+"|"+frenteDe(r).key))borrar.push(String(r.id));
+    if(!crear.length&&!borrar.length)return;
+    if(mode==="api"){
+      for(let i=0;i<crear.length;i+=40)await apiCall({action:"saveMany",items:crear.slice(i,i+40).map(c=>({sheet:"campo",id:c.id,data:c.data}))});
+      for(const id of borrar)await apiCall({action:"delete",sheet:"campo",id});
+    }else if(mode==="db"){
+      for(const c of crear)await db.collection("reg_campo").doc(c.id).set(c.data);
+      for(const id of borrar)await db.collection("reg_campo").doc(id).delete();
+    }
+    if(mode!=="db"){
+      const quitar=new Set(borrar);rows.campo=rows.campo.filter(r=>!quitar.has(String(r.id)));
+      for(const c of crear)rows.campo.push(Object.assign({id:c.id},c.data));
+      if(mode==="local")lsSave();
+      refreshAll();
+    }
+    if(crear.length)toast(`${crear.length} reporte${crear.length===1?"":"s"} automático${crear.length===1?"":"s"} por frentes sin registro`);
+  }catch(e){/* se reintenta en el siguiente ciclo */}
+  finally{autoBusy=false;}
+}
+/* filas del reporte para un día: frentes con registro automático, o pendientes si la jornada sigue abierta */
+function filasCierre(dia){
+  const out=[];const vistos=new Set();
+  for(const r of rows.campo)if(isAuto(r)&&r.fecha===dia&&!isSB(r.tramo)){const f=frenteDe(r);vistos.add(f.key);out.push({f,origen:r._origen||"",d:r,estado:"auto"});}
+  const cerrada=jornadaCerrada(dia),cuenta=dia>=AUTO_DESDE&&!esDomingo(dia);
+  for(const u of frentesSinReporte(dia))if(!vistos.has(u.f.key))out.push({f:u.f,origen:u.fecha,d:datosAuto(dia,u),estado:!cerrada?"pendiente":cuenta?"porgenerar":"sinauto"});
+  return out.filter(x=>matchSel(x.d)).sort((a,b)=>Number(a.f.tramo)-Number(b.f.tramo)||(a.f.s?num(a.f.s.ini):0)-(b.f.s?num(b.f.s.ini):0));
+}
+const diasEntre=(a,b)=>Math.round((new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/864e5);
+function renderCierre(){
+  if(active!=="cierre")return;
+  const dia=$("cFecha").value||todayIso();
+  const filas=filasCierre(dia);
+  const reales=rows.campo.filter(r=>r.fecha===dia&&!isAuto(r)&&!isSB(r.tramo)&&matchSel(r));
+  const pplReal=reales.reduce((s,r)=>s+totalOf("campo",r),0);
+  const pplAuto=filas.reduce((s,x)=>s+totalOf("campo",x.d),0);
+  const fReal=new Set(reales.map(r=>frenteDe(r).key)).size;
+  const cerrada=jornadaCerrada(dia);
+  const est=$("cEstado");
+  est.textContent=dia>todayIso()?"Fecha futura: todavía no hay jornada.":
+    !cerrada?`Jornada en curso · preliminar. A las ${CIERRE_HORA} los frentes que sigan sin reporte se registran solos en la matriz con su último registro.`:
+    esDomingo(dia)?"Domingo: no se generan reportes automáticos.":
+    dia<AUTO_DESDE?`Antes del ${fmtDate(AUTO_DESDE)} no se generaban reportes automáticos; se muestra cómo quedaría.`:
+    `Jornada cerrada a las ${CIERRE_HORA}. Se tienen en cuenta los frentes con personal reportado en los últimos ${CIERRE_VENTANA} días.`;
+  const k=$("cKpis");k.textContent="";
+  k.append(
+    kpi("Personal reportado",String(pplReal),`${fmtDate(dia)} · ${fReal} frente${fReal===1?"":"s"} con reporte`),
+    kpi("Frentes sin reporte",String(filas.length),cerrada?"Tomados de su último registro":"Pendientes hasta el cierre",filas.length?"warn":null),
+    kpi("Personal del último registro",String(pplAuto),"Frentes sin reporte en el día"),
+    kpi("Total del día",String(pplReal+pplAuto),"Reportado + último registro"));
+  $("cTitulo").textContent=`Frentes sin reporte de personal · ${fmtDate(dia)}`;
+  const wrap=$("cTable");wrap.textContent="";
+  if(!filas.length){wrap.append(el("div",{class:"empty"},el("b",{text:"Todos los frentes reportaron"}),`No hay frentes con personal en los últimos ${CIERRE_VENTANA} días que hayan quedado sin reporte este día.`));return;}
+  const nums=schema.campo.fields.filter(f=>f.t==="number"||f.t==="calc");
+  const head=el("tr",null,...["Tramo","Subtramo","Abscisa","Último reporte real","Días sin reporte",...nums.map(f=>f.l),"Total personal","Maquinaria","Estado"].map((h,i)=>el("th",{class:i===4||(i>=5&&i<5+nums.length+1)?"num":null,text:h})));
+  const ESTADO={auto:["ok","Registrado en la matriz"],pendiente:["warn","Pendiente · jornada en curso"],porgenerar:["warn","Se registra en el próximo ciclo"],sinauto:["","Solo informativo"]};
+  const body=el("tbody");
+  for(const x of filas){
+    const sub=x.f.s;
+    body.append(el("tr",{class:"clickable",onclick:()=>{if(sub)selectSub(x.f.tramo,sub.id);}},
+      el("td",null,el("span",{class:"tramo",text:tl(x.f.tramo)})),
+      el("td",{class:"long"},el("b",{text:sub?sub.name:(x.d.sector||"—")}),sub&&sub.desc?el("div",{class:"hint",text:sub.desc}):null),
+      el("td",{class:"mono",text:x.d.abscisa||"—"}),
+      el("td",{class:"mono",text:x.origen?fmtDate(x.origen):"—"}),
+      el("td",{class:"num",text:x.origen?String(diasEntre(x.origen,dia)):"—"}),
+      ...nums.map(f=>el("td",{class:"num",text:String(num(f.t==="calc"?calcVal(f,x.d):x.d[f.k]))})),
+      el("td",{class:"num total",text:String(totalOf("campo",x.d))}),
+      el("td",{class:"long",text:x.d.maquinaria||"—"}),
+      el("td",null,el("span",{class:"tag "+ESTADO[x.estado][0],text:ESTADO[x.estado][1]}))));
+  }
+  wrap.append(el("table",null,el("thead",null,head),body));
+}
+async function exportCierre(){
+  if(!window.XLSX){toast("No se cargó el generador de Excel. Recarga la página.");return;}
+  const dia=$("cFecha").value||todayIso(),filas=filasCierre(dia);
+  const nums=schema.campo.fields.filter(f=>f.t==="number"||f.t==="calc");
+  const aoa=[[`Frentes sin reporte de personal · ${fmtDate(dia)}`],[jornadaCerrada(dia)?`Jornada cerrada (${CIERRE_HORA})`:"Preliminar · jornada en curso"],[],
+    ["Fecha","Tramo","Subtramo","Abscisa","Último reporte real","Días sin reporte",...nums.map(f=>f.l),"Total personal","Maquinaria","Observaciones"]];
+  for(const x of filas)aoa.push([fmtDate(dia),num(x.f.tramo),x.f.s?x.f.s.name:(x.d.sector||""),x.d.abscisa||"",x.origen?fmtDate(x.origen):"",x.origen?diasEntre(x.origen,dia):"",
+    ...nums.map(f=>num(f.t==="calc"?calcVal(f,x.d):x.d[f.k])),totalOf("campo",x.d),x.d.maquinaria||"",x.d.observaciones||""]);
+  if(!filas.length)aoa.push(["Todos los frentes reportaron personal este día."]);
+  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"]=aoa[3].map((h,i)=>({wch:i===aoa[3].length-1?70:Math.max(10,String(h).length+2)}));
+  XLSX.utils.book_append_sheet(wb,ws,"SIN REPORTE");
+  await guardarXlsx(wb,`FRENTES SIN REPORTE - ${dia}.xlsx`);
 }
 
 /* ---------- editor de estructura ---------- */
@@ -1333,8 +1507,10 @@ async function exportXlsx(){
   }
   const sa=[["Tramo","Nombre del tramo","Estado del tramo","Subtramo","Descripción","Abscisa inicial","Abscisa final","Longitud (m)","Avance programado %"]];for(const t of TRAMOS)for(const s of subs[t]||[])sa.push([num(t),TRAMO_NAMES[t]||"",isSB(t)?"Stand by":"En ejecución",s.name,s.desc||"",fmtK(num(s.ini)),fmtK(num(s.fin)),Math.round((num(s.fin)-num(s.ini))*1000),num(s.pct)]);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sa),"SUBTRAMOS");
+  await guardarXlsx(wb,`MATRIZ SST - ${todayIso()}.xlsx`);
+}
+async function guardarXlsx(wb,fname){
   const buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
-  const fname=`MATRIZ SST - ${todayIso()}.xlsx`;
   if(typeof window.claude==="undefined"){ // fuera de Claude (GitHub Pages): descarga normal del navegador
     const url=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
     const a=el("a",{href:url,download:fname});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
@@ -1428,19 +1604,20 @@ async function apiStart(){
   }
   document.body.classList.remove("locked");$("viewLogin").hidden=true;$("btnSalir").hidden=false;
   $("whoami").hidden=false;$("whoami").textContent=(uid||"Sin nombre")+(canAdmin?" · coordinación":"");
-  setStatus("En vivo · Google Sheets","ok");$("form").dataset.k="";renderAll();
+  setStatus("En vivo · Google Sheets","ok");$("form").dataset.k="";renderAll();autoCierre();
   clearInterval(pollT);
-  pollT=setInterval(async()=>{if(document.hidden)return;try{await apiLoad();if(KEYS.includes(active)&&!editingId){}refreshAll();if(active==="dash")renderDash();setStatus("En vivo · Google Sheets","ok");}catch(e){setStatus("Sin conexión · reintentando","bad");}},30000);
+  pollT=setInterval(async()=>{if(document.hidden)return;try{await apiLoad();refreshAll();autoCierre();setStatus("En vivo · Google Sheets","ok");}catch(e){setStatus("Sin conexión · reintentando","bad");}},30000);
 }
 
 /* ---------- render general ---------- */
 function renderAll(){
   renderTabs();
-  $("viewSurvey").hidden=active!=="survey";$("viewDash").hidden=active!=="dash";$("viewData").hidden=!KEYS.includes(active);$("viewCfg").hidden=active!=="cfg";$("mapCard").hidden=active==="cfg"||active==="survey";
+  $("viewSurvey").hidden=active!=="survey";$("viewDash").hidden=active!=="dash";$("viewCierre").hidden=active!=="cierre";$("viewData").hidden=!KEYS.includes(active);$("viewCfg").hidden=active!=="cfg";$("mapCard").hidden=active==="cfg"||active==="survey";
   if(active==="survey"){renderSurvey();return;}
   if(active==="cfg"){renderCfg();return;}
   renderMap();
   if(active==="dash"){renderDash();return;}
+  if(active==="cierre"){renderCierre();return;}
   if($("form").dataset.k!==active){$("form").dataset.k=active;renderForm(defaultsFor());}
   renderKpis();renderTable();
 }
@@ -1448,7 +1625,7 @@ function refreshAll(){
   renderTabs();
   if(active==="cfg"||active==="survey")return;
   renderMap();
-  if(active==="dash")renderDash();else{renderKpis();renderTable();}
+  if(active==="dash")renderDash();else if(active==="cierre")renderCierre();else{renderKpis();renderTable();}
 }
 
 /* ---------- eventos ---------- */
@@ -1463,6 +1640,11 @@ $("colorMode").addEventListener("change",e=>{colorMode=e.target.value;lsSet("sst
 {const cm=lsGet("sst-color");if(cm==="act"||cm==="sub"){colorMode=cm;$("colorMode").value=cm;}}
 let _rz;window.addEventListener("resize",()=>{clearTimeout(_rz);_rz=setTimeout(()=>{if(!$("mapCard").hidden)renderMap();if(active==="survey"&&svy.step===1)renderSurvey();},200);});
 $("dCorte").value=todayIso();
+$("cFecha").value=todayIso();
+$("cFecha").addEventListener("input",renderCierre);
+$("cHoy").addEventListener("click",()=>{$("cFecha").value=todayIso();renderCierre();});
+$("cExport").addEventListener("click",exportCierre);
+setInterval(()=>{autoCierre();if(active==="cierre")renderCierre();},60000); // al llegar la hora de cierre con la página abierta
 $("dCorte").addEventListener("input",()=>{renderMap();renderDash();});
 $("dHoy").addEventListener("click",()=>{$("dCorte").value=todayIso();renderMap();renderDash();});
 $("cfgMatrix").addEventListener("change",e=>{cfgKey=e.target.value;renderCfg();});
@@ -1501,12 +1683,12 @@ loadLeaflet().then(ok=>{
     try{const w=await u.can("data.write");canWrite=w!==false;}catch(e){}
     try{canAdmin=!!(await u.canEdit());}catch(e){canAdmin=false;}
   }
-  if(!d){mode="local";canWrite=true;canAdmin=true;setStatus("Modo local · solo este navegador","warn");renderAll();return;}
+  if(!d){mode="local";canWrite=true;canAdmin=true;setStatus("Modo local · solo este navegador","warn");renderAll();autoCierre();return;}
   db=d;mode="db";rows={campo:[],reuniones:[],pmt:[]};schema=clone(DEFAULT_SCHEMA);subs=clone(DEFAULT_SUBS);
   setStatus("Cargando datos…","warn");$("form").dataset.k="";renderAll();
   const pending=new Set(KEYS);
   const timer=setTimeout(()=>{if(pending.size)setStatus("Sin conexión con la base · reintentando","bad");},10000);
-  const done=k=>{if(pending.delete(k)&&!pending.size){clearTimeout(timer);setStatus(canWrite?"En vivo · compartido":"En vivo · solo lectura",canWrite?"ok":"warn");}};
+  const done=k=>{if(pending.delete(k)&&!pending.size){clearTimeout(timer);setTimeout(autoCierre,1500);setStatus(canWrite?"En vivo · compartido":"En vivo · solo lectura",canWrite?"ok":"warn");}};
   db.doc("config/schema").onSnapshot(s=>{if(s.exists)applyCfg(s.data());else{schema=clone(DEFAULT_SCHEMA);subs=clone(DEFAULT_SUBS);}if(KEYS.includes(active)&&!editingId){$("form").dataset.k="";}if(active!=="cfg")renderAll();else renderTabs();},()=>{});
   for(const k of KEYS){
     db.collection("reg_"+k).onSnapshot(snap=>{
