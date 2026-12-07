@@ -17,4 +17,7 @@ $head = @'
 '@
 $out = $head + $body + "`n</body>`n</html>`n"
 [IO.File]::WriteAllText((Join-Path $here 'index.html'), $out, (New-Object Text.UTF8Encoding $false))
+# version.txt: las páginas abiertas lo consultan para recargarse cuando hay versión nueva
+$build = [regex]::Match($body, 'const BUILD="([^"]+)"').Groups[1].Value
+if ($build) { [IO.File]::WriteAllText((Join-Path $here 'version.txt'), $build, (New-Object Text.UTF8Encoding $false)) }
 "index.html generado ($([math]::Round($out.Length/1024)) KB)"

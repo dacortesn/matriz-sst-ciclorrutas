@@ -180,6 +180,9 @@ function leerConfig_() {
 /* ---------- escritura ---------- */
 function guardar_(clave, id, data) {
   if (!id) throw new Error('Falta id');
+  // Los reportes automáticos de cierre de jornada son uno por TRAMO (auto-AAAA-MM-DD-T5).
+  // Se ignoran los de versiones anteriores del aplicativo (uno por subtramo) que lleguen de páginas sin actualizar.
+  if (/^auto-\d{4}-\d{2}-\d{2}-/.test(String(id)) && !/^auto-\d{4}-\d{2}-\d{2}-T\d+$/.test(String(id))) return;
   const sh = hojaDe_(clave);
   let h = encabezados_(sh);
   // columnas nuevas (campos agregados desde el aplicativo)

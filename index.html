@@ -1279,6 +1279,21 @@ function renderSubTable(corte){
    último registro real y la anotación AUTO_NOTA. El id es fijo por día y frente, así que aunque varias
    personas tengan el aplicativo abierto no se duplica. Si después llega el reporte real, el automático se borra. */
 const CIERRE_HORA="17:00",CIERRE_VENTANA=15,AUTO_DESDE="2026-12-04",AUTO_ATRAS=7;
+/* versión del aplicativo: si se publica una nueva, las páginas abiertas se recargan solas (y mientras tanto no escriben reportes automáticos) */
+const BUILD="2026-12-07b";
+let versionVieja=false;
+async function versionAlDia(){
+  if(typeof window.claude!=="undefined")return true;
+  if(!versionVieja){
+    try{const t=(await (await fetch("version.txt?_="+Date.now(),{cache:"no-store"})).text()).trim();if(t&&t!==BUILD)versionVieja=true;}catch(e){}
+  }
+  if(versionVieja){
+    const ocupado=(active==="survey"&&svy.step>=1&&svy.step<=3)||editingId;
+    if(!ocupado)location.reload();else toast("Hay una versión nueva del aplicativo: se actualiza al terminar este registro.");
+    return false;
+  }
+  return true;
+}
 const AUTO_NOTA="Reporte generado automáticamente por falta de registro de personal en campo";
 const isAuto=r=>String(r._auto||"")==="1"||String(r.id||"").startsWith("auto-");
 const esDomingo=iso=>new Date(iso+"T12:00:00").getDay()===0;
@@ -1346,6 +1361,7 @@ async function autoCierre(){
   if(autoBusy||!canWrite||document.body.classList.contains("locked"))return;
   if(mode==="api"&&!apiKey)return;
   autoBusy=true;
+  if(!(await versionAlDia())){autoBusy=false;return;}
   try{
     const crear=[],borrar=[];
     const ids=new Set(rows.campo.map(r=>String(r.id)));
