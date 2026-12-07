@@ -339,7 +339,7 @@ details.cfg-tramo[open]{padding-bottom:12px}
       </div>
       <p class="hint" id="cEstado"></p>
       <div class="kpis" id="cKpis"></div>
-      <div class="card"><div class="card-h"><h2 id="cTitulo">Frentes sin reporte de personal</h2><span class="hint">Se toma el último registro reportado de cada frente</span></div><div class="tablewrap" id="cTable"></div></div>
+      <div class="card"><div class="card-h"><h2 id="cTitulo">Tramos sin reporte de personal</h2><span class="hint">Se toma el último día reportado de cada tramo (todos sus registros de ese día)</span></div><div class="tablewrap" id="cTable"></div></div>
     </div>
   </section>
 
@@ -726,7 +726,7 @@ function renderTabs(){
   main.append(
     mb("survey","Encuesta","Registrar información de campo",active==="survey"),
     mb("dash","Dashboard","Estado del proyecto en vivo",active==="dash"),
-    mb("cierre","Sin reporte","Frentes sin personal reportado en el día",active==="cierre"),
+    mb("cierre","Sin reporte","Tramos sin personal reportado en el día",active==="cierre"),
     mb(lastMatrix,"Matriz",`${total} registros · editar y exportar`,inMatrix));
   const nav=$("tabs");nav.textContent="";nav.hidden=!inMatrix;
   if(!inMatrix)return;
@@ -1273,8 +1273,8 @@ function renderSubTable(corte){
   wrap.append(el("table",null,el("thead",null,head),body));
 }
 
-/* ---------- cierre de jornada: frentes sin reporte de personal ----------
-   Al terminar la jornada (CIERRE_HORA), cada frente (subtramo) que tuvo personal reportado en los últimos
+/* ---------- cierre de jornada: tramos sin reporte de personal ----------
+   Al terminar la jornada (CIERRE_HORA), cada tramo que tuvo personal reportado en los últimos
    CIERRE_VENTANA días y no reportó ese día recibe en la matriz un registro automático con los datos de su
    último registro real y la anotación AUTO_NOTA. El id es fijo por día y frente, así que aunque varias
    personas tengan el aplicativo abierto no se duplica. Si después llega el reporte real, el automático se borra. */
@@ -1299,12 +1299,8 @@ function festivosDe(y){
 }
 const festivo=iso=>festivosDe(Number(String(iso).slice(0,4)))[iso]||"";
 const noLaboral=iso=>esDomingo(iso)||!!festivo(iso);
-function frenteDe(r){
-  const o=subOf(r);
-  if(o.s)return{key:o.s.id,tramo:String(r.tramo),s:o.s};
-  const a=String(r.abscisa||r.sector||"sin-abscisa").toUpperCase().replace(/[^A-Z0-9+]/g,"");
-  return{key:"T"+r.tramo+"_"+a,tramo:String(r.tramo),s:null};
-}
+/* el reporte automático es por TRAMO: un tramo con cualquier reporte real en el día no recibe automático */
+const frenteDe=r=>({key:"T"+String(r.tramo),tramo:String(r.tramo),s:null});
 const autoId=(dia,key)=>"auto-"+dia+"-"+String(key).replace(/[^\w+-]/g,"_");
 /* ¿ya terminó la jornada de ese día? */
 function jornadaCerrada(dia){
@@ -1333,7 +1329,7 @@ function datosAuto(dia,u){
   }
   for(const f of sc.fields)if(f.t==="calc")d[f.k]=u.recs.reduce((s,r)=>s+num(calcVal(f,r)),0);
   const abs=[...new Set(u.recs.map(r=>String(r.abscisa||"").trim()).filter(Boolean))].join(" / ");
-  Object.assign(d,{fecha:dia,tramo:u.f.tramo,sector:u.f.s?u.f.s.name:(u.recs[0].sector||""),abscisa:abs,
+  Object.assign(d,{fecha:dia,tramo:u.f.tramo,sector:[...new Set(u.recs.map(r=>{const o=subOf(r);return o.s?o.s.name:String(r.sector||"").trim();}).filter(Boolean))].join(", "),abscisa:abs,
     observaciones:`${AUTO_NOTA}. Datos tomados del último registro (${fmtDate(u.fecha)}).`,
     _auto:"1",_origen:u.fecha,_ts:Date.now(),_upd:Date.now(),_createdBy:"Automático (cierre de jornada)"});
   return d;
@@ -1357,6 +1353,8 @@ async function autoCierre(){
     // si después llegó el reporte real de ese día y frente, el automático sobra
     const reales=new Set(rows.campo.filter(r=>!isAuto(r)&&r.fecha).map(r=>r.fecha+"|"+frenteDe(r).key));
     for(const r of rows.campo)if(isAuto(r)&&reales.has(r.fecha+"|"+frenteDe(r).key))borrar.push(String(r.id));
+    // automáticos de la versión anterior (uno por subtramo): se reemplazan por uno por tramo
+    for(const r of rows.campo)if(isAuto(r)&&String(r.id)!==autoId(r.fecha,frenteDe(r).key)&&!borrar.includes(String(r.id))){borrar.push(String(r.id));}
     if(!crear.length&&!borrar.length)return;
     if(mode==="api"){
       for(let i=0;i<crear.length;i+=40)await apiCall({action:"saveMany",items:crear.slice(i,i+40).map(c=>({sheet:"campo",id:c.id,data:c.data}))});
@@ -1371,7 +1369,7 @@ async function autoCierre(){
       if(mode==="local")lsSave();
       refreshAll();
     }
-    if(crear.length)toast(`${crear.length} reporte${crear.length===1?"":"s"} automático${crear.length===1?"":"s"} por frentes sin registro`);
+    if(crear.length)toast(`${crear.length} reporte${crear.length===1?"":"s"} automático${crear.length===1?"":"s"} por tramos sin registro`);
   }catch(e){/* se reintenta en el siguiente ciclo */}
   finally{autoBusy=false;}
 }
@@ -1395,29 +1393,28 @@ function renderCierre(){
   const cerrada=jornadaCerrada(dia);
   const est=$("cEstado");
   est.textContent=dia>todayIso()?"Fecha futura: todavía no hay jornada.":
-    !cerrada?`Jornada en curso · preliminar. A las ${CIERRE_HORA} los frentes que sigan sin reporte se registran solos en la matriz con su último registro.`:
+    !cerrada?`Jornada en curso · preliminar. A las ${CIERRE_HORA} los tramos que sigan sin reporte se registran solos en la matriz con su último registro.`:
     esDomingo(dia)?"Domingo: no se generan reportes automáticos.":
     festivo(dia)?`Festivo (${festivo(dia)}): no se generan reportes automáticos.`:
     dia<AUTO_DESDE?`Antes del ${fmtDate(AUTO_DESDE)} no se generaban reportes automáticos; se muestra cómo quedaría.`:
-    `Jornada cerrada a las ${CIERRE_HORA}. Se tienen en cuenta los frentes con personal reportado en los últimos ${CIERRE_VENTANA} días.`;
+    `Jornada cerrada a las ${CIERRE_HORA}. Se tienen en cuenta los tramos con personal reportado en los últimos ${CIERRE_VENTANA} días.`;
   const k=$("cKpis");k.textContent="";
   k.append(
-    kpi("Personal reportado",String(pplReal),`${fmtDate(dia)} · ${fReal} frente${fReal===1?"":"s"} con reporte`),
-    kpi("Frentes sin reporte",String(filas.length),cerrada?"Tomados de su último registro":"Pendientes hasta el cierre",filas.length?"warn":null),
-    kpi("Personal del último registro",String(pplAuto),"Frentes sin reporte en el día"),
+    kpi("Personal reportado",String(pplReal),`${fmtDate(dia)} · ${fReal} tramo${fReal===1?"":"s"} con reporte`),
+    kpi("Tramos sin reporte",String(filas.length),cerrada?"Tomados de su último registro":"Pendientes hasta el cierre",filas.length?"warn":null),
+    kpi("Personal del último registro",String(pplAuto),"Tramos sin reporte en el día"),
     kpi("Total del día",String(pplReal+pplAuto),"Reportado + último registro"));
-  $("cTitulo").textContent=`Frentes sin reporte de personal · ${fmtDate(dia)}`;
+  $("cTitulo").textContent=`Tramos sin reporte de personal · ${fmtDate(dia)}`;
   const wrap=$("cTable");wrap.textContent="";
-  if(!filas.length){wrap.append(el("div",{class:"empty"},el("b",{text:"Todos los frentes reportaron"}),`No hay frentes con personal en los últimos ${CIERRE_VENTANA} días que hayan quedado sin reporte este día.`));return;}
+  if(!filas.length){wrap.append(el("div",{class:"empty"},el("b",{text:"Todos los tramos reportaron"}),`No hay tramos con personal en los últimos ${CIERRE_VENTANA} días que hayan quedado sin reporte este día.`));return;}
   const nums=schema.campo.fields.filter(f=>f.t==="number"||f.t==="calc");
-  const head=el("tr",null,...["Tramo","Subtramo","Abscisa","Último reporte real","Días sin reporte",...nums.map(f=>f.l),"Total personal","Maquinaria","Estado"].map((h,i)=>el("th",{class:i===4||(i>=5&&i<5+nums.length+1)?"num":null,text:h})));
+  const head=el("tr",null,...["Tramo","Subtramos (último reporte)","Abscisas","Último reporte real","Días sin reporte",...nums.map(f=>f.l),"Total personal","Maquinaria","Estado"].map((h,i)=>el("th",{class:i===4||(i>=5&&i<5+nums.length+1)?"num":null,text:h})));
   const ESTADO={auto:["ok","Registrado en la matriz"],pendiente:["warn","Pendiente · jornada en curso"],porgenerar:["warn","Se registra en el próximo ciclo"],sinauto:["","Solo informativo"]};
   const body=el("tbody");
   for(const x of filas){
-    const sub=x.f.s;
-    body.append(el("tr",{class:"clickable",onclick:()=>{if(sub)selectSub(x.f.tramo,sub.id);}},
-      el("td",null,el("span",{class:"tramo",text:tl(x.f.tramo)})),
-      el("td",{class:"long"},el("b",{text:sub?sub.name:(x.d.sector||"—")}),sub&&sub.desc?el("div",{class:"hint",text:sub.desc}):null),
+    body.append(el("tr",{class:"clickable",onclick:()=>{sel={tramo:x.f.tramo,sub:""};refreshAll();}},
+      el("td",null,el("span",{class:"tramo",text:tl(x.f.tramo)}),TRAMO_NAMES[x.f.tramo]?el("div",{class:"hint",text:TRAMO_NAMES[x.f.tramo]}):null),
+      el("td",{class:"long",text:x.d.sector||"—"}),
       el("td",{class:"mono",text:x.d.abscisa||"—"}),
       el("td",{class:"mono",text:x.origen?fmtDate(x.origen):"—"}),
       el("td",{class:"num",text:x.origen?String(diasEntre(x.origen,dia)):"—"}),
@@ -1432,11 +1429,11 @@ async function exportCierre(){
   if(!window.XLSX){toast("No se cargó el generador de Excel. Recarga la página.");return;}
   const dia=$("cFecha").value||todayIso(),filas=filasCierre(dia);
   const nums=schema.campo.fields.filter(f=>f.t==="number"||f.t==="calc");
-  const aoa=[[`Frentes sin reporte de personal · ${fmtDate(dia)}`],[jornadaCerrada(dia)?`Jornada cerrada (${CIERRE_HORA})`:"Preliminar · jornada en curso"],[],
-    ["Fecha","Tramo","Subtramo","Abscisa","Último reporte real","Días sin reporte",...nums.map(f=>f.l),"Total personal","Maquinaria","Observaciones"]];
-  for(const x of filas)aoa.push([fmtDate(dia),num(x.f.tramo),x.f.s?x.f.s.name:(x.d.sector||""),x.d.abscisa||"",x.origen?fmtDate(x.origen):"",x.origen?diasEntre(x.origen,dia):"",
+  const aoa=[[`Tramos sin reporte de personal · ${fmtDate(dia)}`],[jornadaCerrada(dia)?`Jornada cerrada (${CIERRE_HORA})`:"Preliminar · jornada en curso"],[],
+    ["Fecha","Tramo","Subtramos (último reporte)","Abscisas","Último reporte real","Días sin reporte",...nums.map(f=>f.l),"Total personal","Maquinaria","Observaciones"]];
+  for(const x of filas)aoa.push([fmtDate(dia),num(x.f.tramo),x.d.sector||"",x.d.abscisa||"",x.origen?fmtDate(x.origen):"",x.origen?diasEntre(x.origen,dia):"",
     ...nums.map(f=>num(f.t==="calc"?calcVal(f,x.d):x.d[f.k])),totalOf("campo",x.d),x.d.maquinaria||"",x.d.observaciones||""]);
-  if(!filas.length)aoa.push(["Todos los frentes reportaron personal este día."]);
+  if(!filas.length)aoa.push(["Todos los tramos reportaron personal este día."]);
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"]=aoa[3].map((h,i)=>({wch:i===aoa[3].length-1?70:Math.max(10,String(h).length+2)}));
   XLSX.utils.book_append_sheet(wb,ws,"SIN REPORTE");
