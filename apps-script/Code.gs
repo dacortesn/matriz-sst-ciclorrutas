@@ -205,7 +205,21 @@ function borrar_(clave, id) {
   if (sh.getLastRow() < 2) return;
   const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]); });
   const i = ids.indexOf(String(id));
-  if (i >= 0) sh.deleteRow(i + 2);
+  if (i < 0) return;
+  // Con un filtro activo en la hoja, Sheets no borra las filas ocultas: se quita el filtro, se borra y se vuelve a poner igual.
+  const f = sh.getFilter();
+  let guardado = null;
+  if (f) {
+    const r = f.getRange(), crit = {};
+    for (let c = r.getColumn(); c <= r.getLastColumn(); c++) { const cr = f.getColumnFilterCriteria(c); if (cr) crit[c] = cr.copy().build(); }
+    guardado = { col: r.getColumn(), ncol: r.getNumColumns(), crit: crit };
+    f.remove();
+  }
+  sh.deleteRow(i + 2);
+  if (guardado) {
+    const nf = sh.getRange(1, guardado.col, Math.max(2, sh.getLastRow()), guardado.ncol).createFilter();
+    Object.keys(guardado.crit).forEach(function (c) { nf.setColumnFilterCriteria(Number(c), guardado.crit[c]); });
+  }
 }
 function escribirConfig_(cfg) {
   const sh = hoja_(HOJA_CONFIG);
