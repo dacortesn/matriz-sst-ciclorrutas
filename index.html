@@ -324,7 +324,7 @@ details.cfg-tramo[open]{padding-bottom:12px}
         <div class="card"><div class="card-h"><h2>Personal en campo · 14 días</h2></div><div class="card-b"><svg class="chart" id="dChart" role="img" aria-label="Personal en campo por día"></svg></div></div>
         <div class="card"><div class="card-h"><h2>Compromisos pendientes</h2></div><div class="card-b"><div class="list" id="dComp"></div></div></div>
       </div>
-      <div class="card"><div class="card-h"><h2>Estado por subtramo</h2><span class="hint">Clic en una fila para seleccionarlo</span></div><div class="tablewrap" id="dTable"></div></div>
+      <div class="card"><div class="card-h"><h2>Personal por tramo</h2><span class="hint">Personal de la fecha de corte · clic en una fila para seleccionar el tramo</span></div><div class="tablewrap" id="dTable"></div></div>
     </div>
   </section>
 
@@ -1188,7 +1188,7 @@ function renderDash(){
   const campo=rows.campo.filter(matchSel),reu=rows.reuniones.filter(matchSel),pmt=rows.pmt.filter(matchSel);
   const hoy=campo.filter(r=>r.fecha===corte);
   const pplHoy=hoy.reduce((s,r)=>s+totalOf("campo",r),0);
-  const frentes=new Set(hoy.map(r=>{const o=subOf(r);return o.s?o.s.id:"T"+r.tramo+"-"+(r.abscisa||"?");})).size;
+  const frentes=new Set(hoy.filter(r=>totalOf("campo",r)>0).map(r=>String(r.tramo))).size;
   const sem=campo.filter(r=>r.fecha&&r.fecha<=corte&&r.fecha>addDays(corte,-7));
   const diasSem=new Set(sem.map(r=>r.fecha)).size;
   const pplSem=sem.reduce((s,r)=>s+totalOf("campo",r),0);
@@ -1200,7 +1200,7 @@ function renderDash(){
   const k=$("dKpis");k.textContent="";
   k.append(
     kpi("Personal en campo",String(pplHoy),`${fmtDate(corte)} · ${hoy.length} reportes`+(hoy.some(isAuto)?` (${hoy.filter(isAuto).length} automáticos por falta de registro)`:"")),
-    kpi("Frentes activos",String(frentes),"Subtramos con personal en la fecha"),
+    kpi("Tramos con personal",String(frentes),"Tramos con personal en la fecha"),
     kpi("Promedio diario 7 días",diasSem?(pplSem/diasSem).toFixed(1):"0",`${diasSem} días con reporte en la semana`),
     kpi("Compromisos pendientes",String(pend.length),venc.length?`${venc.length} vencidos`:"Ninguno vencido",venc.length?"bad":null),
     kpi("Reuniones y recorridos",String(actSem),"Últimos 7 días"),
@@ -1241,36 +1241,45 @@ function renderComp(pend,corte){
       el("span",{class:"m",text:[r.responsable,r.fecha_compromiso?"Para "+fmtDate(r.fecha_compromiso):null,r.tramo?tl(r.tramo):null,r.tipo].filter(Boolean).join(" · ")})));
   });
 }
+/* tabla del dashboard: personal por TRAMO en la fecha de corte (incluye los reportes automáticos de cierre) */
 function renderSubTable(corte){
-  const wrap=$("dTable");wrap.textContent="";const stat=statusMap(corte);
-  const body=el("tbody");
+  const wrap=$("dTable");wrap.textContent="";
+  const nums=schema.campo.fields.filter(f=>f.t==="number"||f.t==="calc");
+  const val=(f,r)=>num(f.t==="calc"?calcVal(f,r):r[f.k]);
+  const body=el("tbody"),sum=Object.fromEntries(nums.map(f=>[f.k,0]));let sumTot=0,nAuto=0;
   for(const t of TRAMOS){
     if(sel.tramo&&sel.tramo!==t)continue;
     if(!sel.tramo&&isSB(t))continue;
-    for(const s of subs[t]||[]){
-      if(sel.sub&&sel.sub!==s.id)continue;
-      const st=stat[s.id];
-      const rs=x=>rows[x].filter(r=>String(r.tramo)===t&&subOf(r).s?.id===s.id&&r.fecha&&r.fecha<=corte);
-      const lastPmt=sortRows(rs("pmt"))[0];
-      const comp=rows.reuniones.filter(r=>String(r.tramo)===t&&subOf(r).s?.id===s.id&&r.compromisos&&r.estado!=="Cerrado").length;
-      const lastReu=sortRows(rs("reuniones"))[0];
-      const tag=st.cls==="st-hoy"?["ok","Con personal"]:st.cls==="st-rec"?["warn","Reciente"]:["","Sin actividad"];
-      const tr=el("tr",{class:"clickable",onclick:()=>selectSub(t,s.id)},
-        el("td",null,el("span",{class:"tramo",text:tl(t)})),
-        el("td",{class:"long",title:s.desc||null},el("b",{text:s.name}),s.desc?el("div",{class:"hint",text:s.desc}):null),
-        el("td",{class:"mono",text:`${fmtK(num(s.ini))} – ${fmtK(num(s.fin))}`}),
-        el("td",{class:"num"},el("span",{class:"tag "+(num(s.pct)>=100?"ok":num(s.pct)>0?"warn":""),text:num(s.pct)+"%"})),
-        el("td",null,el("span",{class:"tag "+tag[0],text:tag[1]})),
-        el("td",{class:"mono",text:st.last?fmtDate(st.last):"—"}),
-        el("td",{class:"num",text:String(st.ppl)}),
-        el("td",{class:"num",text:lastPmt?String(totalOf("pmt",lastPmt)):"—"}),
-        el("td",{class:"mono",text:lastReu?fmtDate(lastReu.fecha):"—"}),
-        el("td",{class:"num",text:String(comp)}));
-      body.append(tr);
-    }
+    const delTramo=x=>rows[x].filter(r=>String(r.tramo)===t&&r.fecha&&r.fecha<=corte);
+    const dia=delTramo("campo").filter(r=>r.fecha===corte);
+    const auto=dia.length>0&&dia.every(isAuto);if(auto)nAuto++;
+    const reales=delTramo("campo").filter(r=>!isAuto(r)&&totalOf("campo",r)>0);
+    const ultimo=reales.reduce((m,r)=>r.fecha>m?r.fecha:m,"");
+    const tot=dia.reduce((s,r)=>s+totalOf("campo",r),0);sumTot+=tot;
+    const maq=[...new Set(dia.flatMap(r=>splitMulti(r.maquinaria)))].join(", ");
+    const sectores=[...new Set(dia.map(r=>{if(String(r.sector||"").trim())return String(r.sector).trim();const o=subOf(r);return o.s?o.s.name:"";}).flatMap(s=>s.split(/\s*,\s*/)).filter(Boolean))].join(", ");
+    const lastPmt=sortRows(delTramo("pmt"))[0];
+    const comp=rows.reuniones.filter(r=>String(r.tramo)===t&&r.compromisos&&r.estado!=="Cerrado").length;
+    const tag=tot>0&&!auto?["ok","Con reporte"]:tot>0?["warn","Automático (último registro)"]:ultimo&&ultimo>=addDays(corte,-7)?["warn","Sin reporte en la fecha"]:["","Sin actividad reciente"];
+    const tr=el("tr",{class:"clickable"+(auto?" auto":""),title:auto?AUTO_NOTA:null,onclick:()=>selectSub(t,"")},
+      el("td",null,el("span",{class:"tramo",text:tl(t)}),TRAMO_NAMES[t]?el("div",{class:"hint",text:TRAMO_NAMES[t]}):null),
+      el("td",null,el("span",{class:"tag "+tag[0],text:tag[1]})),
+      el("td",{class:"mono",text:ultimo?fmtDate(ultimo):"—"}),
+      ...nums.map(f=>{const v=dia.reduce((s,r)=>s+val(f,r),0);sum[f.k]+=v;return el("td",{class:"num",text:String(v)});}),
+      el("td",{class:"num total",text:String(tot)}),
+      el("td",{class:"long",text:sectores||"—"}),
+      el("td",{class:"long",text:maq||"—"}),
+      el("td",{class:"num"},el("span",{class:"tag "+(avance(subs[t]||[])>=100?"ok":avance(subs[t]||[])>0?"warn":""),text:Math.round(avance(subs[t]||[]))+"%"})),
+      el("td",{class:"num",text:lastPmt?String(totalOf("pmt",lastPmt)):"—"}),
+      el("td",{class:"num",text:String(comp)}));
+    body.append(tr);
   }
-  const head=el("tr",null,...["Tramo","Subtramo","Abscisas","Avance programado","Actividad de campo","Último reporte","Personal en la fecha","Elementos PMT (último)","Última reunión/recorrido","Compromisos abiertos"].map((h,i)=>el("th",{class:(i===3||i>=6)&&i!==8?"num":null,text:h})));
-  wrap.append(el("table",null,el("thead",null,head),body));
+  const cols=["Tramo","Estado en la fecha","Último reporte real",...nums.map(f=>f.l),"Total personal","Subtramos reportados","Maquinaria","Avance programado","Elementos PMT (último)","Compromisos abiertos"];
+  const isNum=i=>(i>=3&&i<=3+nums.length)||i>=cols.length-3;
+  const head=el("tr",null,...cols.map((h,i)=>el("th",{class:isNum(i)?"num":null,text:h})));
+  const foot=el("tfoot",null,el("tr",null,el("td",{text:"Totales"}),el("td",{class:"hint",text:nAuto?`${nAuto} tramo${nAuto===1?"":"s"} automático${nAuto===1?"":"s"}`:""}),el("td"),
+    ...nums.map(f=>el("td",{class:"num",text:String(sum[f.k])})),el("td",{class:"num total",text:String(sumTot)}),el("td"),el("td"),el("td"),el("td"),el("td")));
+  wrap.append(el("table",null,el("thead",null,head),body,foot));
 }
 
 /* ---------- cierre de jornada: tramos sin reporte de personal ----------
@@ -1280,7 +1289,7 @@ function renderSubTable(corte){
    personas tengan el aplicativo abierto no se duplica. Si después llega el reporte real, el automático se borra. */
 const CIERRE_HORA="17:00",CIERRE_VENTANA=15,AUTO_DESDE="2026-12-04",AUTO_ATRAS=7;
 /* versión del aplicativo: si se publica una nueva, las páginas abiertas se recargan solas (y mientras tanto no escriben reportes automáticos) */
-const BUILD="2026-12-07b";
+const BUILD="2026-12-17a";
 let versionVieja=false;
 async function versionAlDia(){
   if(typeof window.claude!=="undefined")return true;
